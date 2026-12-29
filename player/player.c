@@ -12,16 +12,23 @@
  * and increases P.serial. Everything in flight carries the serial it was
  * made under; a decoder that sees a new serial flushes itself, and frames or
  * sound with an old serial are thrown away. */
+#include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 
@@ -1099,67 +1106,175 @@ static int is_usable_subtitle(const AVStream *st)
     return (is_text_codec(id) || picture) && avcodec_find_decoder(id);
 }
 
-/* --- files that come through PlayerFiles ---------------------------------- */
+/* --- input: local files and files that come through PlayerFiles ------------ */
 
-static int net_read(void *opaque, uint8_t *buf, int size)
+typedef struct {
+    int      local;                     /* 1: plain file opened here, 0: PlayerFiles */
+    int      fd;
+    void    *handle;
+    int64_t  size;
+} Input;
+
+static int input_read(void *opaque, uint8_t *buf, int size)
 {
-    int n = g_setup.files->read(opaque, buf, size);
+    Input *in = opaque;
+
+    if (in->local) {
+        for (;;) {
+            ssize_t n = read(in->fd, buf, (size_t)size);
+            if (n >= 0)
+                return n == 0 ? AVERROR_EOF : (int)n;
+            if (errno != EINTR)
+                return AVERROR(errno);
+        }
+    }
+    int n = g_setup.files->read(in->handle, buf, size);
     if (n == 0)
         return AVERROR_EOF;
     return n < 0 ? AVERROR(EIO) : n;
 }
 
-static int64_t net_seek(void *opaque, int64_t offset, int whence)
+static int64_t input_seek(void *opaque, int64_t offset, int whence)
 {
+    Input *in = opaque;
+
     if (whence & AVSEEK_SIZE)
-        return g_setup.files->size(opaque);
-    int64_t pos = g_setup.files->seek(opaque, offset, whence & ~AVSEEK_FORCE);
+        return in->local ? in->size : g_setup.files->size(in->handle);
+    if (in->local) {
+        off_t pos = lseek(in->fd, (off_t)offset, whence & ~AVSEEK_FORCE);
+        return pos < 0 ? AVERROR(errno) : (int64_t)pos;
+    }
+    int64_t pos = g_setup.files->seek(in->handle, offset, whence & ~AVSEEK_FORCE);
     return pos < 0 ? AVERROR(EIO) : pos;
 }
 
-/* Opens path for demuxing. *net is the PlayerFiles file, if it is one. */
+/* Opens path for demuxing. Local files use a small AVIO layer of our own
+ * that takes the file size from lseek(). The OpenOrbis v0.5.4 headers define
+ * a 128-byte struct stat with st_size at offset 80, while the PS4 kernel
+ * fills the 120-byte OrbisKernelStat (st_size at 72, st_blocks at 80).
+ * fstat() therefore reports st_blocks as the file size, which is far too
+ * small when the file size is used; MP4 files with the moov atom at the end
+ * then fail with "moov atom not found". lseek() is not affected.
+ * *net is the Input to pass to close_input(). */
 static int open_input(const char *path, void **net)
 {
     *net = NULL;
-    if (!is_remote(path))
-        return avformat_open_input(&P.fmt, path, NULL, NULL);
+    Input *in = calloc(1, sizeof(*in));
+    if (!in)
+        return AVERROR(ENOMEM);
+    in->fd = -1;
 
-    char err[200] = "";
-    void *f = g_setup.files->open(path, err, sizeof(err));
-    if (!f) {
-        osd_log("%s", err);
-        return AVERROR(EIO);
+    int remote = is_remote(path);
+    if (remote) {
+        char err[200] = "";
+        in->handle = g_setup.files->open(path, err, sizeof(err));
+        if (!in->handle) {
+            osd_log("%s", err);
+            free(in);
+            return AVERROR(EIO);
+        }
+    } else {
+        in->local = 1;
+        in->fd = open(path, O_RDONLY);
+        if (in->fd < 0) {
+            int e = errno;
+            osd_log("cannot open %s: %s", path, strerror(e));
+            free(in);
+            return AVERROR(e);
+        }
+        off_t end = lseek(in->fd, 0, SEEK_END);
+        if (end < 0) {
+            int e = errno;
+            osd_log("cannot size %s: %s", path, strerror(e));
+            close(in->fd);
+            free(in);
+            return AVERROR(e);
+        }
+        in->size = end;
+        if (lseek(in->fd, 0, SEEK_SET) < 0) {
+            int e = errno;
+            osd_log("cannot rewind %s: %s", path, strerror(e));
+            close(in->fd);
+            free(in);
+            return AVERROR(e);
+        }
+        struct stat st;
+        if (fstat(in->fd, &st) == 0)
+            osd_log("input: %s (%lld bytes; fstat says %lld)",
+                    path, (long long)in->size, (long long)st.st_size);
+        else
+            osd_log("input: %s (%lld bytes)", path, (long long)in->size);
     }
 
     uint8_t *buffer = av_malloc(NET_BUFFER);
-    AVIOContext *io = avio_alloc_context(buffer, NET_BUFFER, 0, f, net_read, NULL, net_seek);
+    if (!buffer) {
+        if (in->local)
+            close(in->fd);
+        else
+            g_setup.files->close(in->handle);
+        free(in);
+        return AVERROR(ENOMEM);
+    }
+    AVIOContext *io = avio_alloc_context(buffer, NET_BUFFER, 0, in, input_read, NULL, input_seek);
+    if (!io) {
+        av_freep(&buffer);
+        if (in->local)
+            close(in->fd);
+        else
+            g_setup.files->close(in->handle);
+        free(in);
+        return AVERROR(ENOMEM);
+    }
     P.fmt = avformat_alloc_context();
+    if (!P.fmt) {
+        av_freep(&io->buffer);
+        avio_context_free(&io);
+        if (in->local)
+            close(in->fd);
+        else
+            g_setup.files->close(in->handle);
+        free(in);
+        return AVERROR(ENOMEM);
+    }
     P.fmt->pb = io;
 
     char shown[1024];
-    g_setup.files->display_name(path, shown, sizeof(shown));    /* the name helps format detection */
+    if (remote)
+        g_setup.files->display_name(path, shown, sizeof(shown));    /* the name helps format detection */
+    else
+        snprintf(shown, sizeof(shown), "%s", path);
     int rc = avformat_open_input(&P.fmt, shown, NULL, NULL);
     if (rc < 0) {                                       /* P.fmt was freed, the I/O part is ours */
         av_freep(&io->buffer);
         avio_context_free(&io);
-        g_setup.files->close(f);
+        if (in->local)
+            close(in->fd);
+        else
+            g_setup.files->close(in->handle);
+        free(in);
         return rc;
     }
-    *net = f;
+    *net = in;
     return 0;
 }
 
 static void close_input(void *net)
 {
-    AVIOContext *io = net ? P.fmt->pb : NULL;
+    Input *in = net;
+    AVIOContext *io = (in && P.fmt) ? P.fmt->pb : NULL;
 
     avformat_close_input(&P.fmt);
     if (io) {
         av_freep(&io->buffer);
         avio_context_free(&io);
     }
-    if (net)
-        g_setup.files->close(net);
+    if (in) {
+        if (in->local)
+            close(in->fd);
+        else
+            g_setup.files->close(in->handle);
+        free(in);
+    }
 }
 
 /* --- track names ------------------------------------------------------------ */
@@ -1486,6 +1601,7 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         osd_log("cannot open file: %s", av_err2str(rc));
         return -1;
     }
+    osd_log("container: %s", P.fmt->iformat ? P.fmt->iformat->name : "?");
     rc = avformat_find_stream_info(P.fmt, NULL);
     if (rc < 0) {
         osd_log("cannot read stream info: %s", av_err2str(rc));
@@ -1516,8 +1632,10 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         close_input(net);
         return -1;
     }
-    osd_log("video: %s %dx%d %.3f fps", avcodec_get_name(vst->codecpar->codec_id),
-            vst->codecpar->width, vst->codecpar->height, av_q2d(vst->avg_frame_rate));
+    const char *pix = av_get_pix_fmt_name(vst->codecpar->format);
+    osd_log("video: %s %dx%d %.3f fps %s", avcodec_get_name(vst->codecpar->codec_id),
+            vst->codecpar->width, vst->codecpar->height, av_q2d(vst->avg_frame_rate),
+            pix ? pix : "?");
 
     if (P.aidx >= 0) {
         AVStream *ast = P.fmt->streams[P.aidx];

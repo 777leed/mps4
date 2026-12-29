@@ -39,6 +39,16 @@ Also built in but not tried on the console by upstream: VC-1, WMV3, MJPEG and
 MPEG-1 video; TrueHD, WMA and PCM audio; MP4 timed text and WebVTT subtitles;
 ASF/WMV and OGG containers.
 
+## Added in Cinnamonroll 0.1.1
+
+- AV1 video in MKV and MP4 uses FFmpeg's native AV1 decoder and parser.
+  There is no hardware decode: it runs entirely on the CPU, so 720p may play
+  and 1080p AV1 is expected to be slow or choppy on the PS4's cores.
+- Local files are read through an `lseek()`-based input layer rather than
+  FFmpeg's `fstat()`-sized file protocol. MP4 files with the `moov` atom at
+  the end (the OBS default, and FFmpeg's default MP4 layout) now open
+  correctly instead of reporting `moov atom not found`.
+
 Multichannel audio is mixed down to stereo.
 
 ## Limits

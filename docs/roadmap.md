@@ -3,7 +3,15 @@
 Cinnamonroll is developed in small, installable milestones. Each one ends
 with a `.pkg` that can be sideloaded on the PS4.
 
-## 0.1.0 — foundation (current)
+## 0.1.1 — playback fixes (current)
+
+- Enabled FFmpeg's native AV1 decoder and parser (CPU decode).
+- Local files use an `lseek()`-based AVIO layer instead of `fstat()`, so MP4
+  files whose `moov` atom is at the end (OBS default) open correctly.
+- More playback diagnostics in `/data/cinnamonroll/log.txt` (input size,
+  container, video pixel format).
+
+## 0.1.0 — foundation
 
 - Fork of the Orbis Mozi playback engine.
 - Local-only browser rooted at `/data/video`.

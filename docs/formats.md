@@ -1,0 +1,57 @@
+# What plays
+
+Cinnamonroll uses the FFmpeg playback engine inherited from Orbis Mozi. That
+engine has been tested on a PS4 Pro, and reported working on a base PS4
+(1080p H.264 with no dropped frames). Decoding is done on the CPU, so the
+limits depend on the console and the bitrate.
+
+## Tested formats (upstream engine)
+
+| Video | Tested as | Audio in the clip | Container |
+|---|---|---|---|
+| H.264 | 720p, 720p 60 fps, 1080p 18 Mbit/s | AAC, AC3 5.1 | MKV, MP4, FLV |
+| H.264 10-bit | 720p | AAC | MKV |
+| H.265 (HEVC) | 720p, 1080p | AAC | MKV |
+| H.265 10-bit | 1080p | AAC | MKV |
+| MPEG-4 (Xvid) | 624x352 | MP3 | AVI |
+| MPEG-4 (DivX 3) | 624x352 | MP3 | AVI |
+| MPEG-4 | 720p | AC3 | MKV |
+| MPEG-2 | DVD (PAL), 720p | AC3, MP2 | MPEG-PS, MPEG-TS |
+| VP9 | 720p, 1080p | Opus | WebM |
+| VP8 | 720p | Vorbis | WebM |
+
+| Audio | Tested as |
+|---|---|
+| AAC | stereo (48 kHz and 44.1 kHz) |
+| AC3 | stereo and 5.1 |
+| E-AC3 | 5.1 |
+| DTS | 5.1 |
+| FLAC | 5.1 |
+| MP3, MP2, Opus, Vorbis | stereo |
+
+| Subtitles | Tested as |
+|---|---|
+| SubRip (SRT) | tracks inside an MKV, with accented letters; external `.srt` |
+| ASS/SSA | tracks inside an MKV (text only, styling ignored) |
+| PGS, VobSub, DVB | picture subtitles, drawn where the disc had them |
+
+Also built in but not tried on the console by upstream: VC-1, WMV3, MJPEG and
+MPEG-1 video; TrueHD, WMA and PCM audio; MP4 timed text and WebVTT subtitles;
+ASF/WMV and OGG containers.
+
+Multichannel audio is mixed down to stereo.
+
+## Limits
+
+- 4K and heavy H.265 files are not expected to play smoothly.
+- Text subtitles are shown as plain text; ASS styling and positioning are
+  ignored.
+- An external subtitle file is picked up when it has the exact video name and
+  the `.srt` extension (`Film.mkv` and `Film.srt`). UTF-8 and UTF-16 are
+  recognised; other encodings are read as Windows-1250.
+- The player switches the screen to 1280x720 for sources up to 720p and to
+  1920x1080 for larger ones.
+- Jumps land on the nearest keyframe; changing audio track jumps back to the
+  last keyframe.
+- Only one resume position is remembered by the current engine. Per-file
+  history and Continue Watching are planned for 0.2.0.

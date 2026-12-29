@@ -1,0 +1,40 @@
+# Roadmap
+
+Cinnamonroll is developed in small, installable milestones. Each one ends
+with a `.pkg` that can be sideloaded on the PS4.
+
+## 0.1.0 — foundation (current)
+
+- Fork of the Orbis Mozi playback engine.
+- Local-only browser rooted at `/data/video`.
+- Original icon, menu mark and warm palette.
+- GitHub Actions build producing `IV0000-CINN00001_00-CINNAMONROLL0000.pkg`.
+
+## 0.2.0 — library and home screen
+
+- Cinnamonroll design system: cards, pills, gradients, bold type.
+- Scan `/data/video`: each folder is a show, loose videos are movies.
+- Home screen with hero banner, Continue Watching, All Shows and Movies rows.
+- Browse grid and show page with episode list.
+- Per-file watch history stored in `/data/cinnamonroll/history.tsv`.
+- Optional poster art: `poster.jpg` / `folder.jpg` in a show folder, or a
+  same-named `.jpg` beside a loose video.
+- Settings screen: autoplay, clear history, about.
+
+## 0.3.0 — player experience
+
+- Re-themed overlay and pause menu.
+- Up Next countdown and automatic next episode.
+- Resume markers on episode cards.
+
+## 0.4.0 — polish
+
+- Manual poster picker or cached frame thumbnails (if CPU cost is acceptable).
+- UI preview renderer in CI for 720p and 1080p screens.
+- Release checklist, install guide and known-issues list.
+
+## Not planned
+
+- Streaming-service integration, DRM or online metadata scraping.
+- USB-drive media browsing or SMB network shares.
+- "Skip intro" markers.

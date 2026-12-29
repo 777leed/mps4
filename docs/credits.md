@@ -1,0 +1,32 @@
+# Credits and licences
+
+Cinnamonroll is released under the [MIT licence](../LICENSE).
+
+It is a fork of [Orbis Mozi](https://github.com/goph-R/OrbisMozi) by goph-R
+(MIT). The player engine in `player/` is shared upstream with PCMozi. The
+original copyright notice is kept in `LICENSE`.
+
+## Bundled components
+
+- **FFmpeg 7.1.1** — static libraries built from upstream source by
+  `tools/build-ffmpeg.sh`. FFmpeg is licensed under the LGPL 2.1 or later
+  (some optional parts are GPL, but none are enabled in this build). Source:
+  <https://ffmpeg.org/>. The FFmpeg build configuration and scripts are in
+  this repository so the library can be rebuilt.
+- **OpenOrbis PS4 Toolchain v0.5.4** — used to compile the homebrew SELF and
+  build the fake-signed PKG. Not distributed in this repository.
+- **Noto Sans** (SIL Open Font License 1.1) — UI text.
+  Licence: `player/fonts/NotoSans-LICENSE.txt`.
+- **DejaVu Sans Bold** — subtitle text.
+  Licence: `player/fonts/DejaVu-LICENSE.txt`.
+- **stb_truetype.h / stb_image_write.h** — public domain / MIT.
+  See `player/third_party/`.
+
+## Cinnamonroll original work
+
+- Name, app icon, menu mark and colour palette.
+- Local-only browser (`src/browser.c`, `src/main.c`).
+- Build workflow (`.github/workflows/build.yml`), brand generator
+  (`tools/mkbrand.py`) and documentation.
+
+No Crunchyroll, Sony or Sanrio artwork, logos or code are included.

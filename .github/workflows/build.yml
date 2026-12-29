@@ -1,0 +1,107 @@
+name: Build PS4 package
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Cinnamonroll PKG
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PS4TC: ${{ github.workspace }}/.deps/PS4-Toolchain
+      FFMPEG_PS4_ONLY: "1"
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld llvm nasm make curl xz-utils dpkg
+
+      - name: Restore toolchain and FFmpeg
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            .deps/PS4-Toolchain/OpenOrbis/PS4Toolchain
+            .deps/PS4-Toolchain/ffmpeg-src
+            .deps/PS4-Toolchain/ffmpeg-ps4
+            .deps/PS4-Toolchain/libssl11
+          key: cinnamonroll-deps-v1-${{ runner.os }}-${{ hashFiles('tools/build-ffmpeg.sh') }}
+
+      - name: Prepare OpenOrbis, libssl 1.1 and FFmpeg
+        run: |
+          set -euo pipefail
+          mkdir -p "$PS4TC/libssl11"
+
+          if [ ! -f "$PS4TC/OpenOrbis/PS4Toolchain/link.x" ]; then
+            echo "Downloading OpenOrbis PS4 Toolchain v0.5.4..."
+            curl -fL --retry 3 -o /tmp/openorbis.tar.gz \
+              https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/v0.5.4/toolchain-llvm-18.tar.gz
+            tar -xzf /tmp/openorbis.tar.gz -C "$PS4TC"
+          else
+            echo "OpenOrbis toolchain restored from cache."
+          fi
+
+          if [ ! -f "$PS4TC/libssl11/usr/lib/x86_64-linux-gnu/libssl.so.1.1" ]; then
+            echo "Downloading libssl 1.1 for PkgTool.Core..."
+            curl -fL --retry 3 -o /tmp/libssl1.1.deb \
+              https://launchpad.net/ubuntu/+archive/primary/+files/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
+            dpkg-deb -x /tmp/libssl1.1.deb "$PS4TC/libssl11"
+          else
+            echo "libssl 1.1 restored from cache."
+          fi
+
+          if [ ! -f "$PS4TC/ffmpeg-ps4/lib/libavcodec.a" ]; then
+            echo "Building FFmpeg 7.1.1 for the PS4..."
+            FFMPEG_PS4_ONLY=1 sh tools/build-ffmpeg.sh "$PS4TC"
+          else
+            echo "FFmpeg PS4 libraries restored from cache."
+          fi
+
+          test -f "$PS4TC/OpenOrbis/PS4Toolchain/link.x"
+          test -f "$PS4TC/ffmpeg-ps4/lib/libavcodec.a"
+          test -f "$PS4TC/libssl11/usr/lib/x86_64-linux-gnu/libssl.so.1.1"
+
+      - name: Build package
+        run: make -j"$(nproc)" PS4TC="$PS4TC"
+
+      - name: Checksum package
+        run: |
+          ls -lh ./*.pkg
+          sha256sum ./*.pkg | tee pkg.sha256
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cinnamonroll-PKG
+          path: |
+            *.pkg
+            pkg.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Write job summary
+        run: |
+          {
+            echo "### Cinnamonroll PS4 package"
+            echo ""
+            echo '```'
+            cat pkg.sha256
+            echo '```'
+            echo ""
+            echo "Download **Cinnamonroll-PKG** from the Artifacts section of this run."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,15 @@
+# Build output
+build/
+*.pkg
+pkg.gp4
+eboot.bin
+pkg.sha256
+sce_sys/param.sfo
+
+# Local toolchain and FFmpeg (CI uses .deps/ too)
+.deps/
+
+# Copied from the OpenOrbis toolchain by the Makefile
+sce_sys/about/
+sce_module/
+

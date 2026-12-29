@@ -62,7 +62,7 @@ pkg-config = 'false'
 cmake = 'false'
 
 [built-in options]
-c_args = ['--target=x86_64-pc-freebsd12-elf', '-fPIC', '-funwind-tables', '-march=btver2', '-isysroot', '$TC', '-isystem', '$TC/include']
+c_args = ['--target=x86_64-pc-freebsd12-elf', '-D_GNU_SOURCE', '-fPIC', '-funwind-tables', '-march=btver2', '-isysroot', '$TC', '-isystem', '$TC/include']
 c_link_args = ['--target=x86_64-pc-freebsd12-elf', '-nostdlib', '--ld-path=$LLD', '-pie', '-Wl,-m,elf_x86_64', '-Wl,--script=$TC/link.x', '-Wl,--eh-frame-hdr', '-L$TC/lib', '-lc', '-lkernel', '$TC/lib/crt1.o']
 
 [host_machine]

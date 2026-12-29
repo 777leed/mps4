@@ -1,0 +1,49 @@
+name: UI preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'player/**'
+      - 'host/**'
+      - 'assets/**'
+      - 'tools/preview_main.c'
+      - 'tools/ui_preview.py'
+      - '.github/workflows/ui-preview.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Render browser screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install clang if needed
+        run: |
+          if ! command -v clang >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang
+          fi
+          clang --version
+
+      - name: Render previews
+        run: python3 tools/ui_preview.py build/preview
+
+      - name: List screenshots
+        run: ls -lh build/preview/*.png
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-preview
+          path: build/preview/*.png
+          if-no-files-found: error
+          retention-days: 30

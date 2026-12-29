@@ -96,7 +96,7 @@ def build_preview(out_dir):
         f'-DAPP_VERSION="{version}"',
         '-DFONT_UI_FILE="player/fonts/NotoSans-Regular.ttf"',
         '-DFONT_SUB_FILE="player/fonts/DejaVuSans-Bold.ttf"',
-        "-Iplayer", "-Isrc",
+        "-Iplayer", "-Isrc", "-isystem", "player/third_party",
         "-o", exe,
         "tools/preview_main.c",
         "src/browser.c", "src/backdrop.c", "src/art.c",

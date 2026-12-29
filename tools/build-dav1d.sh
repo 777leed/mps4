@@ -51,6 +51,10 @@ rm -rf "$BUILD" "$PREFIX"
 mkdir -p "$BUILD"
 CROSS="$BUILD/cross.ini"
 
+# The OpenOrbis headers are musl-based: _GNU_SOURCE exposes clock_gettime and
+# friends. The clang target triple still predefines __FreeBSD__, which makes
+# dav1d include FreeBSD-only pthread_np.h/prctl paths the SDK does not have,
+# so it is undefined for the preprocessor (meson's host_machine stays freebsd).
 cat > "$CROSS" <<EOF
 # Meson cross file for the OpenOrbis PS4 toolchain (x86_64 FreeBSD 12 ABI).
 [binaries]
@@ -62,7 +66,7 @@ pkg-config = 'false'
 cmake = 'false'
 
 [built-in options]
-c_args = ['--target=x86_64-pc-freebsd12-elf', '-D_GNU_SOURCE', '-fPIC', '-funwind-tables', '-march=btver2', '-isysroot', '$TC', '-isystem', '$TC/include']
+c_args = ['--target=x86_64-pc-freebsd12-elf', '-U__FreeBSD__', '-D_GNU_SOURCE', '-fPIC', '-funwind-tables', '-march=btver2', '-isysroot', '$TC', '-isystem', '$TC/include']
 c_link_args = ['--target=x86_64-pc-freebsd12-elf', '-nostdlib', '--ld-path=$LLD', '-pie', '-Wl,-m,elf_x86_64', '-Wl,--script=$TC/link.x', '-Wl,--eh-frame-hdr', '-L$TC/lib', '-lc', '-lkernel', '$TC/lib/crt1.o']
 
 [host_machine]

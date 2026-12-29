@@ -39,11 +39,20 @@ Also built in but not tried on the console by upstream: VC-1, WMV3, MJPEG and
 MPEG-1 video; TrueHD, WMA and PCM audio; MP4 timed text and WebVTT subtitles;
 ASF/WMV and OGG containers.
 
+## Added in Cinnamonroll 0.1.2
+
+- AV1 video in MKV and MP4 is decoded by the software **libdav1d** decoder
+  (dav1d 1.4.3, with its x86 SIMD paths). FFmpeg 7.1.1's own `av1` decoder is
+  hardware-only, so it could not decode on the PS4; it is no longer built in.
+  There is no AV1 hardware decode on the console: 720p is the realistic
+  target, 1080p will often be choppy, and 1080p 10-bit is heavier still.
+- The player logs which decoder was selected (`video: av1 via libdav1d ...`).
+  Fatal decoder errors now stop playback and show the log instead of leaving
+  sound playing over a black screen; the same happens if no picture appears
+  within 15 seconds.
+
 ## Added in Cinnamonroll 0.1.1
 
-- AV1 video in MKV and MP4 uses FFmpeg's native AV1 decoder and parser.
-  There is no hardware decode: it runs entirely on the CPU, so 720p may play
-  and 1080p AV1 is expected to be slow or choppy on the PS4's cores.
 - Local files are read through an `lseek()`-based input layer rather than
   FFmpeg's `fstat()`-sized file protocol. MP4 files with the `moov` atom at
   the end (the OBS default, and FFmpeg's default MP4 layout) now open
@@ -54,6 +63,8 @@ Multichannel audio is mixed down to stereo.
 ## Limits
 
 - 4K and heavy H.265 files are not expected to play smoothly.
+- AV1 uses CPU decoding via dav1d. 1080p AV1, especially 10-bit, may drop
+  frames or stutter on both base and Pro consoles.
 - Text subtitles are shown as plain text; ASS styling and positioning are
   ignored.
 - An external subtitle file is picked up when it has the exact video name and

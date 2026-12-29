@@ -13,9 +13,11 @@ running GoldHEN. It is built as a native homebrew `.pkg` with the OpenOrbis
 toolchain and FFmpeg, and is based on the playback engine of
 [Orbis Mozi](https://github.com/goph-R/OrbisMozi).
 
-> **Status: 0.1.1 — playback fixes.** The local folder browser and the full
-> playback engine are in place. The Crunchyroll-style home screen, show pages,
-> Continue Watching and re-themed player overlay are the next milestones.
+> **Status: 0.1.2 — AV1 software decoding.** The local folder browser and the
+> full playback engine are in place. AV1 now uses dav1d on the CPU, and fatal
+> video decoder errors stop cleanly instead of playing sound over a black
+> screen. The Crunchyroll-style home screen, show pages, Continue Watching and
+> re-themed player overlay are the next milestones.
 
 ## What works now
 
@@ -82,8 +84,9 @@ The player log is written to `/data/cinnamonroll/log.txt`.
 ## Known limits
 
 - Decoding uses the CPU. 1080p H.264 plays well; 4K and heavy H.265 files
-  will stutter or fail. AV1 uses FFmpeg's software decoder, so 1080p AV1 is
-  likely to be slow or choppy on the console.
+  will stutter or fail. AV1 uses dav1d's software decoder; 720p AV1 is the
+  realistic target, while 1080p AV1 (especially 10-bit) is likely to be
+  choppy on the console.
 - Surround audio is mixed down to stereo.
 - ASS/SSA subtitles are shown as plain text; styling and positioning are
   ignored.
@@ -100,7 +103,8 @@ For a local build and for the PC test harness, see
 
 ## Roadmap
 
-- **0.1.1 (this build):** AV1 decoder, MP4/seek fixes, better diagnostics.
+- **0.1.2 (this build):** AV1 via dav1d, clean decoder-failure handling.
+- **0.1.1:** MP4/seek fixes, input and decoder diagnostics.
 - **0.1.0:** foundation, local browser, build pipeline.
 - **0.2.0:** Cinnamonroll design system, home screen, poster cards, show
   pages, Continue Watching.
@@ -115,8 +119,8 @@ Cinnamonroll is released under the [MIT licence](LICENSE). It is a fork of
 [Orbis Mozi](https://github.com/goph-R/OrbisMozi) by goph-R; the playback
 engine in `player/` is shared upstream with PCMozi.
 
-It bundles FFmpeg (LGPL 2.1 or later) and Noto Sans / DejaVu fonts under
-their own licences. See [docs/credits.md](docs/credits.md).
+It bundles FFmpeg (LGPL 2.1 or later), dav1d (BSD 2-Clause) and Noto Sans /
+DejaVu fonts under their own licences. See [docs/credits.md](docs/credits.md).
 
 Cinnamonroll is not affiliated with or endorsed by Crunchyroll, Sony
 Interactive Entertainment or Sanrio. "PlayStation" and "PS4" are trademarks

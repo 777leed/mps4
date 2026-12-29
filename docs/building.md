@@ -8,23 +8,26 @@ page covers that workflow and how to reproduce it locally.
 
 The workflow is [`.github/workflows/build.yml`](../.github/workflows/build.yml).
 
-It runs on `ubuntu-24.04` and does four things:
+It runs on `ubuntu-24.04` and does five things:
 
-1. Restores cached OpenOrbis, FFmpeg and libssl 1.1 artefacts.
+1. Restores cached OpenOrbis, dav1d, FFmpeg and libssl 1.1 artefacts.
 2. On a cache miss, downloads OpenOrbis v0.5.4, unpacks libssl 1.1 for
-   `PkgTool.Core`, and builds FFmpeg 7.1.1 as static PS4 libraries.
+   `PkgTool.Core`, builds dav1d 1.4.3 as a static PS4 library, and builds
+   FFmpeg 7.1.1 (with libdav1d) as static PS4 libraries.
 3. Runs `make` to produce the `.pkg`.
 4. Uploads the `.pkg` and `pkg.sha256` as the **Cinnamonroll-PKG** artifact.
 
-The dependency cache key includes the hash of `tools/build-ffmpeg.sh`, so
-changing FFmpeg's configure options automatically rebuilds it.
+The dependency cache key includes the hashes of `tools/build-ffmpeg.sh` and
+`tools/build-dav1d.sh`, so changing either build automatically invalidates
+the cache.
 
 ## Local build (Ubuntu 24.04)
 
 Tools:
 
 ```sh
-sudo apt install clang lld llvm nasm make curl xz-utils dpkg
+sudo apt install clang lld llvm nasm make curl xz-utils dpkg \
+  meson ninja-build pkg-config libdav1d-dev
 ```
 
 Everything the build needs lives in one folder, `.deps/PS4-Toolchain` by
@@ -33,6 +36,8 @@ default for CI, or any folder you pass as `PS4TC`:
 ```text
 PS4-Toolchain/
   OpenOrbis/PS4Toolchain/     OpenOrbis v0.5.4
+  dav1d-src/                  dav1d 1.4.3 source
+  dav1d-ps4/                  static PS4 dav1d library
   ffmpeg-src/                 FFmpeg 7.1.1 source
   ffmpeg-ps4/                 static PS4 libraries
   ffmpeg-host/                PC libraries (only for `make host`)
@@ -54,6 +59,9 @@ tar -xzf /tmp/openorbis.tar.gz -C "$PS4TC"
 curl -fL -o /tmp/libssl1.1.deb \
   https://launchpad.net/ubuntu/+archive/primary/+files/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
 dpkg-deb -x /tmp/libssl1.1.deb "$PS4TC/libssl11"
+
+# dav1d 1.4.3 for the PS4 (also run automatically by build-ffmpeg.sh)
+sh tools/build-dav1d.sh "$PS4TC"
 
 # FFmpeg 7.1.1 for the PS4 (add FFMPEG_PS4_ONLY=0 for the PC build too)
 FFMPEG_PS4_ONLY=1 sh tools/build-ffmpeg.sh "$PS4TC"
@@ -82,7 +90,7 @@ The Makefile copies three support modules from the toolchain's
 | Title | `Cinnamonroll` |
 | Title ID | `CINN00001` |
 | Content ID | `IV0000-CINN00001_00-CINNAMONROLL0000` |
-| Version | `0.1.0` (package `APP_VER` `0.10`) |
+| Version | `0.1.2` (package `APP_VER` `0.12`) |
 | Category | `gd` (fake-signed homebrew) |
 
 Changing the Title ID or Content ID makes the PS4 treat the package as a
@@ -91,8 +99,9 @@ different application.
 ## PC test build
 
 `make host` builds the same player with a fake screen, sound device and
-controller (`player/test/plat_null.c`). It needs `ffmpeg-host`, so run the
-FFmpeg script without `FFMPEG_PS4_ONLY=1`:
+controller (`player/test/plat_null.c`). It needs `ffmpeg-host` (and the
+system `libdav1d-dev` package for the PC build), so run the FFmpeg script
+without `FFMPEG_PS4_ONLY=1`:
 
 ```sh
 sh tools/build-ffmpeg.sh "$PS4TC"

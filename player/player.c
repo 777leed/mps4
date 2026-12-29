@@ -180,6 +180,7 @@ static struct {
     QFrame           fq[FRAMEQ_CAP];
     int              fq_head, fq_n;
     int              demux_eof, vdec_eof, adec_eof, quit;
+    int              vdec_error;        /* first fatal video decode error */
     int              paused;
 
     /* A change of sound track is asked for through aidx_want and carried
@@ -515,6 +516,23 @@ static int wait_for_seek(int *eof_flag, int my_serial)
 
 /* --- video decode thread ------------------------------------------------ */
 
+/* Records a fatal video decoder error once; the display loop stops playback
+ * instead of carrying on with sound and no picture. */
+static void video_fail(int err)
+{
+    int first = 0;
+
+    pthread_mutex_lock(&P.lock);
+    if (!P.vdec_error) {
+        P.vdec_error = err;
+        first = 1;
+    }
+    pthread_cond_broadcast(&P.cond);
+    pthread_mutex_unlock(&P.lock);
+    if (first)
+        osd_log("video decode error: %s", av_err2str(err));
+}
+
 static void *video_thread(void *arg)
 {
     AVStream *st = P.fmt->streams[P.vidx];
@@ -538,10 +556,14 @@ static void *video_thread(void *arg)
 
         int rc = avcodec_send_packet(P.vdec, got ? pkt : NULL);   /* NULL = drain */
         av_packet_free(&pkt);
-        if (rc < 0 && rc != AVERROR(EAGAIN) && rc != AVERROR_EOF && rc != AVERROR_INVALIDDATA)
-            osd_log("video decode error: %s", av_err2str(rc));
+        if (rc < 0 && rc != AVERROR(EAGAIN) && rc != AVERROR_EOF && rc != AVERROR_INVALIDDATA) {
+            video_fail(rc);
+            stop = 1;
+            break;
+        }
 
-        while (avcodec_receive_frame(P.vdec, frame) == 0) {
+        int drc;
+        while ((drc = avcodec_receive_frame(P.vdec, frame)) == 0) {
             double pts = frame->best_effort_timestamp != AV_NOPTS_VALUE
                        ? frame->best_effort_timestamp * tb : next_pts;
             next_pts = pts + frame_dur;
@@ -563,6 +585,12 @@ static void *video_thread(void *arg)
             P.fq_n++;
             pthread_cond_broadcast(&P.cond);
             pthread_mutex_unlock(&P.lock);
+        }
+        if (!stop && drc < 0 && drc != AVERROR(EAGAIN) && drc != AVERROR_EOF &&
+            drc != AVERROR_INVALIDDATA) {
+            video_fail(drc);
+            stop = 1;
+            break;
         }
 
         if (!got && !stop && wait_for_seek(&P.vdec_eof, my_serial) < 0)
@@ -1633,7 +1661,8 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         return -1;
     }
     const char *pix = av_get_pix_fmt_name(vst->codecpar->format);
-    osd_log("video: %s %dx%d %.3f fps %s", avcodec_get_name(vst->codecpar->codec_id),
+    osd_log("video: %s via %s %dx%d %.3f fps %s", avcodec_get_name(vst->codecpar->codec_id),
+            P.vdec->codec ? P.vdec->codec->name : "?",
             vst->codecpar->width, vst->codecpar->height, av_q2d(vst->avg_frame_rate),
             pix ? pix : "?");
 
@@ -1714,6 +1743,7 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
     /* --- display loop --- */
     static int show_stats;                          /* triangle toggles; kept between files */
     uint64_t wall_start = 0, last_stat = 0, pause_start = 0, bar_until = 0;
+    uint64_t startup_at = plat_time_us();           /* watchdog: must see a picture soon */
     double wall_base = NAN, last_diff = 0.0, convert_total = 0.0;
     double origin = P.fmt->start_time != AV_NOPTS_VALUE ? (double)P.fmt->start_time / AV_TIME_BASE : NAN;
     double duration = P.fmt->duration > 0 ? (double)P.fmt->duration / AV_TIME_BASE : 0.0;
@@ -1760,6 +1790,15 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         unsigned pad = plat_pad();
         if (plat_leave())                           /* the window was closed or another video chosen: */
             break;                                  /* leave, remembering the place */
+
+        pthread_mutex_lock(&P.lock);
+        int verr = P.vdec_error;
+        pthread_mutex_unlock(&P.lock);
+        if (verr) {                                 /* do not keep playing sound over no picture */
+            osd_log("stopping playback: video decoder failed (%s)", av_err2str(verr));
+            failed = 1;
+            break;
+        }
 
         /* The mouse: a click on the position bar jumps to that place of
          * the video, a right click pauses and opens the menu. The overlay
@@ -1952,6 +1991,11 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         pthread_mutex_unlock(&P.lock);
 
         if (!have) {
+            if (done && st.frames_shown == 0) {
+                osd_log("video decoder produced no picture - stopping");
+                failed = 1;
+                break;
+            }
             if (done && g_repeat && !isnan(pos) && restarts < 3) {     /* "Repeat": once more from the start */
                 rewind = 1;
                 restarts++;
@@ -1959,6 +2003,11 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
             }
             if (done) {
                 ended = 1;
+                break;
+            }
+            if (st.frames_shown == 0 && now - startup_at > 15000000) {
+                osd_log("video decoder produced no picture in 15 s - stopping");
+                failed = 1;
                 break;
             }
             plat_sleep_us(2000);

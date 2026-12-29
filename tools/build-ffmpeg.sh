@@ -9,10 +9,13 @@
 # and will receive
 #   ffmpeg-src/  ffmpeg-ps4/  ffmpeg-host/
 #
-# Needs: clang, ld.lld, nasm, llvm-ar (or llvm-ar-NN), make, curl, tar.
+# Needs: clang, ld.lld, nasm, llvm-ar (or llvm-ar-NN), make, curl, tar,
+# meson, ninja and pkg-config. The PS4 build of dav1d is prepared automatically
+# by tools/build-dav1d.sh; the PC build uses the system libdav1d (libdav1d-dev).
 set -eu
 
 FFMPEG_VERSION=7.1.1
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "${1:-$(dirname "$0")/../../PS4-Toolchain}" && pwd)
 TC="$ROOT/OpenOrbis/PS4Toolchain"
 [ -f "$TC/link.x" ] || { echo "OpenOrbis toolchain not found in $TC" >&2; exit 1; }
@@ -33,10 +36,10 @@ JOBS=$(nproc 2>/dev/null || echo 4)
 COMPONENTS="
 --disable-everything --disable-programs --disable-doc --disable-network --disable-autodetect
 --disable-avdevice --disable-avfilter --disable-postproc --disable-debug --disable-iconv
---enable-static --disable-shared --enable-pthreads
+--enable-static --disable-shared --enable-pthreads --enable-libdav1d
 --enable-protocol=file
 --enable-demuxer=matroska,mov,avi,mpegts,mpegps,flv,asf,ogg,wav,mp3,aac,ac3,flac,m4v,h264,hevc,mpegvideo
---enable-decoder=h264,hevc,av1,mpeg4,mpeg2video,mpeg1video,msmpeg4v2,msmpeg4v3,vp8,vp9,vc1,wmv3,mjpeg
+--enable-decoder=h264,hevc,libdav1d,mpeg4,mpeg2video,mpeg1video,msmpeg4v2,msmpeg4v3,vp8,vp9,vc1,wmv3,mjpeg
 --enable-decoder=aac,aac_latm,ac3,eac3,mp3,mp2,dca,truehd,flac,vorbis,opus,wmav2,pcm_s16le,pcm_s24le
 --enable-decoder=subrip,srt,ass,ssa,mov_text,webvtt,text
 --enable-decoder=pgssub,dvdsub,dvbsub
@@ -51,15 +54,22 @@ if [ ! -f "$SRC/configure" ]; then
 fi
 
 # --- PS4 ---------------------------------------------------------------
+if [ ! -f "$ROOT/dav1d-ps4/lib/libdav1d.a" ]; then
+    sh "$SCRIPT_DIR/build-dav1d.sh" "$ROOT"
+fi
+
 CF="--target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -march=btver2 -isysroot $TC -isystem $TC/include"
 LF="--target=x86_64-pc-freebsd12-elf -nostdlib --ld-path=$LLD -pie -Wl,-m,elf_x86_64 -Wl,--script,$TC/link.x -Wl,--eh-frame-hdr -L$TC/lib $TC/lib/crt1.o"
 
 mkdir -p "$ROOT/ffmpeg-ps4-build"
 cd "$ROOT/ffmpeg-ps4-build"
+# Only the cross-built dav1d may be found by pkg-config; host libraries must
+# not leak into a PS4 configure test.
 # shellcheck disable=SC2086
+PKG_CONFIG_LIBDIR="$ROOT/dav1d-ps4/lib/pkgconfig" PKG_CONFIG_PATH= \
 "$SRC/configure" --prefix="$ROOT/ffmpeg-ps4" --enable-cross-compile --arch=x86_64 --target-os=freebsd \
     --cc=clang --cxx=clang++ --ar="$AR" --ranlib=true --nm=nm --strip=true \
-    --x86asmexe="$NASM" --pkg-config=false \
+    --x86asmexe="$NASM" --pkg-config=pkg-config \
     --extra-cflags="$CF" --extra-ldflags="$LF" --extra-libs="-lc -lkernel" $COMPONENTS
 
 # configure finds the sysctl() function in the PS4 libraries, but the

@@ -13,6 +13,10 @@ original copyright notice is kept in `LICENSE`.
   (some optional parts are GPL, but none are enabled in this build). Source:
   <https://ffmpeg.org/>. The FFmpeg build configuration and scripts are in
   this repository so the library can be rebuilt.
+- **dav1d 1.4.3** — static AV1 decoder library built from upstream source by
+  `tools/build-dav1d.sh`. dav1d is licensed under the BSD 2-Clause licence.
+  Source: <https://code.videolan.org/videolan/dav1d>. The version, cross file
+  and build options are in this repository so the library can be rebuilt.
 - **OpenOrbis PS4 Toolchain v0.5.4** — used to compile the homebrew SELF and
   build the fake-signed PKG. Not distributed in this repository.
 - **Noto Sans** (SIL Open Font License 1.1) — UI text.

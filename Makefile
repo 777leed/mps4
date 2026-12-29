@@ -8,8 +8,8 @@
 # See README.md and docs/building.md for how to set up the toolchain and FFmpeg.
 
 TITLE       := Cinnamonroll
-VERSION     := 0.11
-APP_VERSION := 0.1.1
+VERSION     := 0.12
+APP_VERSION := 0.1.2
 TITLE_ID    := CINN00001
 CONTENT_ID  := IV0000-$(TITLE_ID)_00-CINNAMONROLL0000
 
@@ -20,6 +20,7 @@ TOOLCHAIN   := $(OO_PS4_TOOLCHAIN)
 export OO_PS4_TOOLCHAIN
 FFMPEG      ?= $(PS4TC)/ffmpeg-ps4
 FFMPEG_HOST ?= $(PS4TC)/ffmpeg-host
+DAV1D       ?= $(PS4TC)/dav1d-ps4
 LD          := $(or $(shell command -v ld.lld),$(PS4TC)/lld/usr/lib/llvm-18/bin/ld.lld)
 CC          := clang
 TOOLS       := $(TOOLCHAIN)/bin/linux
@@ -30,7 +31,7 @@ SSL11       ?= $(PS4TC)/libssl11/usr/lib/x86_64-linux-gnu
 PKGTOOL     := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 LD_LIBRARY_PATH=$(SSL11) $(TOOLS)/PkgTool.Core
 
 FFLIBS      := -lavformat -lavcodec -lswscale -lswresample -lavutil
-LIBS        := $(FFLIBS) -lm -lc -lkernel -lSceVideoOut -lSceAudioOut -lSceUserService -lScePad -lSceNet -lSceImeDialog -lSceSysmodule
+LIBS        := $(FFLIBS) -ldav1d -lm -lc -lkernel -lSceVideoOut -lSceAudioOut -lSceUserService -lScePad -lSceNet -lSceImeDialog -lSceSysmodule
 # The player engine is in player/ (shared upstream with PCMozi); src/ is the
 # Cinnamonroll PS4 app: platform back end, file list and menu.
 INCLUDES    := -Iplayer -Isrc -isystem player/third_party
@@ -41,7 +42,7 @@ CFLAGS      := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -march
                -Wall -Wextra -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(FFMPEG)/include \
                $(INCLUDES) $(DEFINES)
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \
-               --wrap=pthread_create -L$(FFMPEG)/lib -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
+               --wrap=pthread_create -L$(FFMPEG)/lib -L$(DAV1D)/lib -L$(TOOLCHAIN)/lib $(LIBS) $(TOOLCHAIN)/lib/crt1.o
 
 BUILD       := build
 SRCS        := $(wildcard src/*.c)
@@ -106,7 +107,7 @@ host: $(BUILD)/player_host
 $(BUILD)/player_host: $(HOST_SRCS) $(HEADERS) $(BLOBS) Makefile | $(BUILD)
 	clang -O2 -g -Wall -Wextra -DPLAT_NULL_CONSOLE $(INCLUDES) $(DEFINES) \
 	      -I$(FFMPEG_HOST)/include -o $@ $(HOST_SRCS) \
-	      -L$(FFMPEG_HOST)/lib $(FFLIBS) -lm -lpthread
+	      -L$(FFMPEG_HOST)/lib $(FFLIBS) -ldav1d -lm -lpthread
 
 clean:
 	rm -rf $(BUILD) *.pkg pkg.gp4 eboot.bin sce_sys/param.sfo

@@ -29,7 +29,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang lld llvm nasm make curl xz-utils dpkg
+            clang lld llvm nasm make curl xz-utils dpkg \
+            meson ninja-build pkg-config
 
       - name: Restore toolchain and FFmpeg
         id: cache-deps
@@ -37,12 +38,14 @@ jobs:
         with:
           path: |
             .deps/PS4-Toolchain/OpenOrbis/PS4Toolchain
+            .deps/PS4-Toolchain/dav1d-src
+            .deps/PS4-Toolchain/dav1d-ps4
             .deps/PS4-Toolchain/ffmpeg-src
             .deps/PS4-Toolchain/ffmpeg-ps4
             .deps/PS4-Toolchain/libssl11
-          key: cinnamonroll-deps-v1-${{ runner.os }}-${{ hashFiles('tools/build-ffmpeg.sh') }}
+          key: cinnamonroll-deps-v2-${{ runner.os }}-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/build-dav1d.sh') }}
 
-      - name: Prepare OpenOrbis, libssl 1.1 and FFmpeg
+      - name: Prepare OpenOrbis, libssl 1.1, dav1d and FFmpeg
         run: |
           set -euo pipefail
           mkdir -p "$PS4TC/libssl11"
@@ -65,6 +68,13 @@ jobs:
             echo "libssl 1.1 restored from cache."
           fi
 
+          if [ ! -f "$PS4TC/dav1d-ps4/lib/libdav1d.a" ]; then
+            echo "Building dav1d 1.4.3 for the PS4..."
+            sh tools/build-dav1d.sh "$PS4TC"
+          else
+            echo "dav1d PS4 library restored from cache."
+          fi
+
           if [ ! -f "$PS4TC/ffmpeg-ps4/lib/libavcodec.a" ]; then
             echo "Building FFmpeg 7.1.1 for the PS4..."
             FFMPEG_PS4_ONLY=1 sh tools/build-ffmpeg.sh "$PS4TC"
@@ -73,6 +83,7 @@ jobs:
           fi
 
           test -f "$PS4TC/OpenOrbis/PS4Toolchain/link.x"
+          test -f "$PS4TC/dav1d-ps4/lib/libdav1d.a"
           test -f "$PS4TC/ffmpeg-ps4/lib/libavcodec.a"
           test -f "$PS4TC/libssl11/usr/lib/x86_64-linux-gnu/libssl.so.1.1"
 

@@ -3,9 +3,16 @@
 Cinnamonroll is developed in small, installable milestones. Each one ends
 with a `.pkg` that can be sideloaded on the PS4.
 
-## 0.1.1 — playback fixes (current)
+## 0.1.2 — AV1 software decoding (current)
 
-- Enabled FFmpeg's native AV1 decoder and parser (CPU decode).
+- Built dav1d 1.4.3 for the PS4 and switched FFmpeg's AV1 decoder from its
+  hardware-only native wrapper to `libdav1d` (CPU decode, x86 SIMD).
+- Fatal video decoder errors stop playback and show the log; a startup
+  watchdog stops audio-only playback if no picture arrives within 15 seconds.
+- Logs now include the selected decoder (`av1 via libdav1d`).
+
+## 0.1.1 — playback fixes
+
 - Local files use an `lseek()`-based AVIO layer instead of `fstat()`, so MP4
   files whose `moov` atom is at the end (OBS default) open correctly.
 - More playback diagnostics in `/data/cinnamonroll/log.txt` (input size,

@@ -260,7 +260,7 @@ int browser_pick(char *out, size_t out_size)
     unsigned prev = plat_pad();                     /* ignore buttons still held */
     uint64_t repeat_at = 0;
 
-    plat_set_mode(1280, 720);                       /* a film may have left 1080p behind */
+    plat_video_size(1280, 720);                     /* the menu's size; a film may have left 1080p behind */
     if (!B.loaded) {
         snprintf(B.root, sizeof(B.root), "%s", local_root());
         size_t n = strlen(B.root);

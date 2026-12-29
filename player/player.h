@@ -12,6 +12,9 @@ typedef struct {
     int    frames_shown;
     int    frames_dropped;
     double avg_convert_ms;      /* colour conversion + scaling per frame   */
+    double max_convert_ms;      /* worst colour conversion + scaling frame */
+    double avg_overlay_ms;      /* timeline overlay drawing, while visible */
+    double max_overlay_ms;      /* worst timeline overlay frame            */
     double max_abs_av_diff_ms;  /* worst video-vs-audio offset when shown  */
 } PlayerStats;
 

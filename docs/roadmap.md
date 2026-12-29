@@ -3,7 +3,16 @@
 Cinnamonroll is developed in small, installable milestones. Each one ends
 with a `.pkg` that can be sideloaded on the PS4.
 
-## 0.1.2 — AV1 software decoding (current)
+## 0.1.3 — smoother timeline overlay (current)
+
+- Showing the timeline no longer clears both full 1080p framebuffers; only
+  black borders that could hold old overlay pixels are wiped.
+- The translucent overlay gradient is blended in one tight pass, track labels
+  are cached, and 1:1 conversion skips scaling interpolation.
+- Diagnostics line and playback log report scale/convert and overlay timings
+  plus their worst frames, to measure performance on the console.
+
+## 0.1.2 — AV1 software decoding
 
 - Built dav1d 1.4.3 for the PS4 and switched FFmpeg's AV1 decoder from its
   hardware-only native wrapper to `libdav1d` (CPU decode, x86 SIMD).

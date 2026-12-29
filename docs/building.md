@@ -90,7 +90,7 @@ The Makefile copies three support modules from the toolchain's
 | Title | `Cinnamonroll` |
 | Title ID | `CINN00001` |
 | Content ID | `IV0000-CINN00001_00-CINNAMONROLL0000` |
-| Version | `0.1.2` (package `APP_VER` `0.12`) |
+| Version | `0.1.3` (package `APP_VER` `0.13`) |
 | Category | `gd` (fake-signed homebrew) |
 
 Changing the Title ID or Content ID makes the PS4 treat the package as a

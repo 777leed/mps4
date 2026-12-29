@@ -2,6 +2,26 @@
 
 All notable changes to Cinnamonroll are listed here.
 
+## 0.1.3 — smoother timeline overlay
+
+- Stopped clearing the whole screen when the timeline appears or disappears;
+  only old overlay pixels in black borders are wiped.
+- Blended the overlay gradient in one pass, cached track labels and avoided
+  scaling filters for 1:1 output.
+- Added scale/overlay timing diagnostics to the stats line and log.
+
+## 0.1.2 — AV1 software decoding
+
+- Built dav1d 1.4.3 for the PS4 and switched FFmpeg's AV1 decoder to
+  `libdav1d` (CPU decode with x86 SIMD).
+- Fatal video decode errors and a 15-second no-picture watchdog stop playback
+  cleanly instead of continuing with audio only.
+
+## 0.1.1 — playback fixes
+
+- Added an `lseek()`-based local input layer so OBS-style MP4 files open.
+- Enabled AV1 parsing and added input/container/video diagnostics.
+
 ## 0.1.0 — foundation
 
 - Forked the Orbis Mozi playback engine (FFmpeg 7.1.1, OpenOrbis v0.5.4).

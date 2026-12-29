@@ -890,8 +890,11 @@ static int scaler_setup(Scaler *s, const AVFrame *f, AVRational stream_sar)
     s->crop_h = ch;
 
     sws_freeContext(s->sws);
+    /* At 1:1 there is no scaling to interpolate; point is the cheapest
+     * colour conversion. Otherwise keep the smooth filter. */
     s->sws = sws_getContext(cw, ch, f->format, dw, dh, AV_PIX_FMT_BGRA,
-                            SWS_BILINEAR, NULL, NULL, NULL);
+                            (cw == dw && ch == dh) ? SWS_POINT : SWS_BILINEAR,
+                            NULL, NULL, NULL);
     if (!s->sws) {
         osd_log("cannot set up picture conversion for %s", av_get_pix_fmt_name(f->format));
         return -1;
@@ -913,6 +916,45 @@ static int scaler_setup(Scaler *s, const AVFrame *f, AVRational stream_sar)
     s->dst_y = (H - dh) / 2;
     s->clear_pending = 2;
     return 0;
+}
+
+/* Fills the part of (x,y,w,h) that the video does not cover with black.
+ * Full-screen 16:9 pictures cover the whole area, so this writes nothing:
+ * that is the common case while a timeline overlay is shown and hidden. */
+static void clear_outside_picture(uint32_t *fb, int W, int H, int x, int y, int w, int h,
+                                  const Scaler *s)
+{
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > W) w = W - x;
+    if (y + h > H) h = H - y;
+    if (w <= 0 || h <= 0)
+        return;
+
+    int x1 = x + w, y1 = y + h;
+    int dx0 = s->dst_x, dy0 = s->dst_y, dx1 = dx0 + s->dst_w, dy1 = dy0 + s->dst_h;
+
+    if (y < dy0) {                                  /* above the picture */
+        int ye = y1 < dy0 ? y1 : dy0;
+        osd_fill(fb, W, H, x, y, w, ye - y, 0xFF000000u);
+    }
+    if (y1 > dy1) {                                 /* below the picture */
+        int ys = y > dy1 ? y : dy1;
+        if (ys < y1)
+            osd_fill(fb, W, H, x, ys, w, y1 - ys, 0xFF000000u);
+    }
+    int mys = y > dy0 ? y : dy0, mye = y1 < dy1 ? y1 : dy1;
+    if (mys < mye) {                                /* left and right of it */
+        if (x < dx0) {
+            int xe = x1 < dx0 ? x1 : dx0;
+            osd_fill(fb, W, H, x, mys, xe - x, mye - mys, 0xFF000000u);
+        }
+        if (x1 > dx1) {
+            int xs = x > dx1 ? x : dx1;
+            if (xs < x1)
+                osd_fill(fb, W, H, xs, mys, x1 - xs, mye - mys, 0xFF000000u);
+        }
+    }
 }
 
 /* Current playback position in stream time, or NAN if not known yet.
@@ -1068,6 +1110,28 @@ static void overlay_bar(int W, int H, int *x, int *y, int *w, int *h)
     *h = ov(45, R);
 }
 
+/* Eased bottom gradient of the overlay: same curve as one ui_dim() per row,
+ * done in a single tight pass over the framebuffer so the stride, bounds and
+ * loop setup are not repeated hundreds of times per frame. */
+static void overlay_gradient(uint32_t *fb, int W, int H, int y0, int hh)
+{
+    if (y0 < 0) { hh += y0; y0 = 0; }
+    if (y0 + hh > H) hh = H - y0;
+    if (hh <= 0)
+        return;
+    for (int row = 0; row < hh; row++) {
+        double t = (double)(row + 1) / hh;
+        unsigned keep = (unsigned)(256 - (int)(180.0 * t * t * (3.0 - 2.0 * t)));
+        uint32_t *d = fb + (size_t)(y0 + row) * W;
+        for (int x = 0; x < W; x++, d++) {
+            uint32_t v = *d;
+            uint32_t rb = ((v & 0x00FF00FFu) * keep >> 8) & 0x00FF00FFu;
+            uint32_t g = ((v & 0x0000FF00u) * keep >> 8) & 0x0000FF00u;
+            *d = 0xFF000000u | rb | g;
+        }
+    }
+}
+
 /* The times, the position bar in its white frame, and under them the
  * subtitle and the sound track in use. duration <= 0: unknown. */
 static void draw_overlay(uint32_t *fb, int W, int H, double position, double duration,
@@ -1082,10 +1146,7 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
     int times = fy - ov(15, R), names = fy + fh + ov(62, R);
     char a[32], b[32], left[200], right[200], fitted[200];
 
-    for (int row = 0; row < hh; row++) {            /* eased: nothing at the top, 70% black at the bottom */
-        double t = (double)(row + 1) / hh;
-        ui_dim(fb, W, H, 0, y0 + row, W, 1, 256 - (int)(180.0 * t * t * (3.0 - 2.0 * t)));
-    }
+    overlay_gradient(fb, W, H, y0, hh);             /* eased: nothing at the top, 70% black at the bottom */
 
     if (position < 0)
         position = 0;
@@ -1744,7 +1805,9 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
     static int show_stats;                          /* triangle toggles; kept between files */
     uint64_t wall_start = 0, last_stat = 0, pause_start = 0, bar_until = 0;
     uint64_t startup_at = plat_time_us();           /* watchdog: must see a picture soon */
-    double wall_base = NAN, last_diff = 0.0, convert_total = 0.0;
+    double wall_base = NAN, last_diff = 0.0, convert_total = 0.0, convert_max = 0.0;
+    double overlay_total = 0.0, overlay_max = 0.0, overlay_last = 0.0;
+    int overlay_frames = 0;
     double origin = P.fmt->start_time != AV_NOPTS_VALUE ? (double)P.fmt->start_time / AV_TIME_BASE : NAN;
     double duration = P.fmt->duration > 0 ? (double)P.fmt->duration / AV_TIME_BASE : 0.0;
     double pos = NAN;                               /* last known position, stream time */
@@ -1763,6 +1826,9 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
     int restarts = 0;                               /* in a row without a picture: a video that cannot start again */
     int fitted = 0;                                 /* the window was given the video's size once */
     int hovering = 0;                               /* the pointer moved into the bottom strip and is still there */
+    int borders_dirty = 0;                          /* frames whose black borders may hold old OSD pixels */
+    int labels_valid = 0, label_sub = 0, label_audio = 0;
+    char sub_name[160] = "No subtitle", audio_name[160] = "No audio";
 
     if (resume_at > 0.0) {                          /* say so, and show where that is */
         char at[32];
@@ -2130,7 +2196,10 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
                                    scaler.aspect, scaler.src_w, scaler.src_h);
         if (sig != overlay_sig || menu_wanted) {
             overlay_sig = sig;
-            scaler.clear_pending = 2;
+            if (menu_wanted)
+                scaler.clear_pending = 2;           /* the pause menu is about to cover both buffers */
+            else
+                borders_dirty = 2;                  /* only old overlay pixels in black borders need wiping */
         }
 
         uint32_t *fb = plat_backbuffer();
@@ -2139,9 +2208,13 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
             for (size_t i = 0; i < (size_t)W * H; i++)
                 fb[i] = 0xFF000000u;
             scaler.clear_pending--;
+            borders_dirty = 0;
+        } else if (borders_dirty > 0) {
+            clear_outside_picture(fb, W, H, 0, 0, W, H, &scaler);
+            borders_dirty--;
         }
-        if (bar_on)                                 /* the strip's text changes: fresh black under it, outside the picture */
-            osd_fill(fb, W, H, 0, H - overlay_height(W, H), W, overlay_height(W, H), 0xFF000000u);
+        if (bar_on)                                 /* black under the translucent strip, outside the picture */
+            clear_outside_picture(fb, W, H, 0, H - overlay_height(W, H), W, overlay_height(W, H), &scaler);
 
         uint64_t t0 = plat_time_us();
         uint8_t *dst[4] = { (uint8_t *)(fb + (size_t)scaler.dst_y * W + scaler.dst_x), NULL, NULL, NULL };
@@ -2162,6 +2235,8 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
             flip_picture(fb, W, scaler.dst_x, scaler.dst_y, scaler.dst_w, scaler.dst_h, g_flip_h, g_flip_v);
         double conv_ms = (double)(plat_time_us() - t0) / 1000.0;
         convert_total += conv_ms;
+        if (conv_ms > convert_max)
+            convert_max = conv_ms;
         av_frame_free(&shown);
         shown = qf.frame;
         qf.frame = NULL;
@@ -2179,9 +2254,9 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
             last_stat = now;
             int secs = (int)(clock - origin);
             snprintf(stat_line, sizeof(stat_line),
-                     " %02d:%02d:%02d  %d fps  dropped %d  convert %.1f ms  a/v %+.0f ms ",
+                     " %02d:%02d:%02d  %d fps  dropped %d  convert %.1f ms  overlay %.1f ms  a/v %+.0f ms ",
                      secs / 3600, secs / 60 % 60, secs % 60, fps_now, st.frames_dropped,
-                     conv_ms, last_diff * 1000.0);
+                     conv_ms, overlay_last, last_diff * 1000.0);
         }
         if (menu_wanted) {                          /* the menu stands on this picture, with its subtitle */
             menu_wanted = 0;
@@ -2209,16 +2284,33 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         if (note_on)
             osd_text(fb, W, H, W / 20, H / 20 + (show_stats ? osd_font_height(H) + 6 : 0), note,
                      0xFFFFFFFFu, 0xFF101428u);
+        double overlay_ms = 0.0;
         if (bar_on) {
-            char sub_name[160] = "No subtitle", audio_name[160] = "No audio";
-            if (have_ext && sub_sel == 0)
-                snprintf(sub_name, sizeof(sub_name), "Subtitle file");
-            else if (sub_sel >= 0)
-                track_name(sub_tracks[sub_sel - have_ext], sub_name, sizeof(sub_name));
-            if (P.aidx_want >= 0)
-                track_name(P.aidx_want, audio_name, sizeof(audio_name));
+            if (!labels_valid || label_sub != sub_sel || label_audio != P.aidx_want) {
+                labels_valid = 1;
+                label_sub = sub_sel;
+                label_audio = P.aidx_want;
+                if (have_ext && sub_sel == 0)
+                    snprintf(sub_name, sizeof(sub_name), "Subtitle file");
+                else if (sub_sel >= 0) {
+                    track_name(sub_tracks[sub_sel - have_ext], sub_name, sizeof(sub_name));
+                } else {
+                    snprintf(sub_name, sizeof(sub_name), "No subtitle");
+                }
+                if (P.aidx_want >= 0)
+                    track_name(P.aidx_want, audio_name, sizeof(audio_name));
+                else
+                    snprintf(audio_name, sizeof(audio_name), "No audio");
+            }
+            uint64_t ov0 = plat_time_us();
             draw_overlay(fb, W, H, (seeking ? seek_goal : clock) - origin, duration, sub_name, audio_name);
+            overlay_ms = (double)(plat_time_us() - ov0) / 1000.0;
+            overlay_total += overlay_ms;
+            if (overlay_ms > overlay_max)
+                overlay_max = overlay_ms;
+            overlay_frames++;
         }
+        overlay_last = overlay_ms;
         if (sub_text[0])
             subfont_draw(fb, W, H, sub_text, bar_on ? H - overlay_height(W, H) : H - H / 20);
 
@@ -2271,6 +2363,11 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
 
     if (st.frames_shown > 0)
         st.avg_convert_ms = convert_total / st.frames_shown;
+    st.max_convert_ms = convert_max;
+    if (overlay_frames > 0) {
+        st.avg_overlay_ms = overlay_total / overlay_frames;
+        st.max_overlay_ms = overlay_max;
+    }
     if (stats)
         *stats = st;
     return failed ? -1 : 0;

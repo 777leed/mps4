@@ -62,9 +62,11 @@ static void show_log_until_button(void)
 static void report(int rc, const PlayerStats *stats)
 {
     osd_log(rc == 0 ? "playback finished" : "playback failed");
-    osd_log("played %.1f s, %d frames shown, %d dropped, convert %.1f ms/frame, worst a/v offset %.0f ms",
+    osd_log("played %.1f s, %d frames shown, %d dropped, scale %.1f ms (max %.1f), "
+            "overlay %.1f ms (max %.1f), worst a/v %.0f ms",
             stats->seconds_played, stats->frames_shown, stats->frames_dropped,
-            stats->avg_convert_ms, stats->max_abs_av_diff_ms);
+            stats->avg_convert_ms, stats->max_convert_ms,
+            stats->avg_overlay_ms, stats->max_overlay_ms, stats->max_abs_av_diff_ms);
 }
 
 int main(int argc, char **argv)

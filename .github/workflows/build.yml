@@ -2,7 +2,7 @@ name: Build PS4 package
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/ntfs-readonly]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang lld llvm nasm make curl xz-utils dpkg \
-            meson ninja-build pkg-config
+            meson ninja-build pkg-config ntfs-3g
+
+      - name: Verify read-only NTFS playback adapter on a disposable image
+        run: |
+          gcc -DPLAT_NULL_CONSOLE -Isrc -Iplayer -Wall -Wextra -Werror src/ntfs_ro.c tools/test_ntfs.c -o /tmp/check-ntfs
+          export CINNAMONROLL_NTFS_IMAGE="$RUNNER_TEMP/test.img"
+          truncate -s 64M "$CINNAMONROLL_NTFS_IMAGE"
+          /usr/sbin/mkntfs -F -Q -s 512 "$CINNAMONROLL_NTFS_IMAGE"
+          python3 -c 'open("/tmp/video","wb").write(bytes(range(256))*512)'
+          $(command -v ntfscp || echo /usr/sbin/ntfscp) -f "$CINNAMONROLL_NTFS_IMAGE" /tmp/video /sample.mkv
+          sha256sum "$CINNAMONROLL_NTFS_IMAGE" > /tmp/before
+          /tmp/check-ntfs
+          sha256sum -c /tmp/before
 
       - name: Restore toolchain and FFmpeg
         id: cache-deps

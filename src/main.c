@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "browser.h"
+#include "ntfs_ro.h"
 #include "console.h"
 #include "history.h"
 #include "osd.h"
@@ -31,7 +32,7 @@ static const PlayerSetup SETUP = {
     .help_keys = HELP_KEYS,
     .help_does = HELP_DOES,
     .help_count = 8,
-    .files = NULL,                  /* this build only plays local files */
+    .files = &ntfs_files,
     .video_threads = 4,             /* the console has eight slow cores, and other threads need some */
     .video_threads_hd = 6,
 };
@@ -104,6 +105,8 @@ int main(int argc, char **argv)
             double dur = stats.duration_seconds > 0.0 ? stats.duration_seconds : 0.0;
             double pos = stats.final_position > 0.0 ? stats.final_position : 0.0;
             history_update(path, pos, dur, stats.reached_end ? 1 : 0);
+        } else if (ntfs_files.handles(path)) {
+            browser_notice("USB playback failed.", "Check the SSD and refresh Files with Square.", 0);
         } else if (!file_present(path)) {
             browser_notice("This file has moved or been removed.",
                            "Rescan the library, or open Files to check /data/video.", 1);

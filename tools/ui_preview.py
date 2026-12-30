@@ -124,7 +124,7 @@ def build_preview(out_dir):
         "-Iplayer", "-Isrc", "-isystem", "player/third_party",
         "-o", exe,
         "tools/preview_main.c",
-        "src/browser.c", "src/backdrop.c", "src/art.c",
+        "src/browser.c", "src/ntfs_ro.c", "src/backdrop.c", "src/art.c",
         "src/artwork.c", "src/uikit.c", "src/history.c",
         "src/library.c", "src/settings.c", "src/json.c", "src/online.c",
         "player/ui.c", "player/font.c", "player/osd.c",

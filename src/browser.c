@@ -15,6 +15,7 @@
 #include "artwork.h"
 #include "backdrop.h"
 #include "browser.h"
+#include "ntfs_ro.h"
 #include "console.h"
 #include "history.h"
 #include "library.h"
@@ -59,6 +60,7 @@ typedef struct {
 typedef struct {
     int  is_dir;
     char name[300];
+    char uri[380];
 } FileEntry;
 
 /* One tweened property, driven by plat_time_us() with cubic ease-out. */
@@ -97,6 +99,7 @@ typedef struct {
 
     char     files_root[PATH_LEN];
     char     files_cur[PATH_LEN];
+    int ntfs;
     Screen   files_return;
     FileEntry *files;
     int      files_count, files_sel;
@@ -552,6 +555,7 @@ static void draw_footer_hints(uint32_t *fb, int W, int H, int kind)
     case 2:                                     /* files */
         uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Open");
         uk_hint(fb, W, H, &x, UK_BTN_SQUARE, "Refresh");
+        uk_hint(fb, W, H, &x, UK_BTN_TRIANGLE, B.ntfs ? "Local" : "NTFS USB");
         uk_hint(fb, W, H, &x, UK_BTN_CIRCLE,
                 B.files_cur[0] && strcmp(B.files_cur, B.files_root) != 0 ? "Up" : "Back");
         break;
@@ -2406,6 +2410,16 @@ static void files_root_init(void)
         B.files_root[--n] = '\0';
 }
 
+static int add_usb_video(const char *name, const char *uri)
+{
+    if (!is_video_name(name)) return 1;
+    if (B.files_count >= MAX_LIST) return 0;
+    FileEntry *item = &B.files[B.files_count++];
+    snprintf(item->name, sizeof(item->name), "%s", name);
+    snprintf(item->uri, sizeof(item->uri), "%s", uri);
+    return 1;
+}
+
 static void files_load(void)
 {
     DIR *d;
@@ -2418,6 +2432,16 @@ static void files_load(void)
     tween_set(&M.files_scroll, 0.0f, plat_time_us());
     g_files_error[0] = '\0';
 
+    if (B.ntfs) {
+        B.files = calloc(MAX_LIST, sizeof(*B.files));
+        if (!B.files)
+            snprintf(g_files_error, sizeof(g_files_error), "Insufficient memory for USB list.");
+        else if (!ntfs_scan(add_usb_video, g_files_error, sizeof(g_files_error)))
+            B.files_count = 0;
+        else if (B.files_count > 1)
+            qsort(B.files, B.files_count, sizeof(*B.files), files_compare);
+        return;
+    }
     int cap = 0;
     if (strcmp(B.files_cur, B.files_root) != 0) {
         B.files = realloc(B.files, sizeof(*B.files));
@@ -2466,6 +2490,7 @@ static void files_load(void)
 
 static void open_files(void)
 {
+    B.ntfs = 0;
     files_root_init();
     if (B.screen != SCR_FILES)
         B.files_return = B.screen;
@@ -2476,6 +2501,11 @@ static void open_files(void)
 
 static void files_go_up(void)
 {
+    if (B.ntfs) {
+        B.ntfs = 0;
+        files_load();
+        return;
+    }
     if (strcmp(B.files_cur, B.files_root) == 0) {
         B.screen = (B.files_return >= SCR_HOME && B.files_return <= SCR_SETTINGS)
                        ? B.files_return : SCR_HOME;
@@ -2504,7 +2534,8 @@ static void files_enter_selected(void)
         return;
     }
     char full[1900];
-    snprintf(full, sizeof(full), "%s/%s", B.files_cur, e->name);
+    if (B.ntfs) snprintf(full, sizeof(full), "%s", e->uri);
+    else snprintf(full, sizeof(full), "%s/%s", B.files_cur, e->name);
     if (e->is_dir) {
         snprintf(B.files_cur, sizeof(B.files_cur), "%s", full);
         files_load();
@@ -2519,6 +2550,11 @@ static void files_enter_selected(void)
 
 static void files_input(unsigned pressed)
 {
+    if (pressed & PAD_TRIANGLE) {
+        B.ntfs = !B.ntfs;
+        files_load();
+        return;
+    }
     if (pressed & PAD_UP) {
         B.files_sel = clampi(B.files_sel - 1, 0, B.files_count > 0 ? B.files_count - 1 : 0);
     } else if (pressed & PAD_DOWN) {
@@ -2529,7 +2565,7 @@ static void files_input(unsigned pressed)
         files_go_up();
     } else if (pressed & PAD_SQUARE) {
         files_load();
-        toast("Folder refreshed");
+        if (!g_files_error[0]) toast("Folder refreshed");
     }
 }
 
@@ -2541,7 +2577,7 @@ static void files_draw(uint32_t *fb, int W, int H)
     snprintf(count, sizeof(count), "%d item%s", B.files_count, B.files_count == 1 ? "" : "s");
     float cw = uk_text_w(H, UK_T_META, count);
     uk_text(fb, W, H, DESIGN_W - 64 - cw, 106, UK_T_META, count, UK_QUIET);
-    uk_text_fit(fb, W, H, 64, 140, UK_T_META, B.files_cur, 1152, UK_QUIET);
+    uk_text_fit(fb, W, H, 64, 140, UK_T_META, B.ntfs ? "USB   /   NTFS   /   Read only" : B.files_cur, 1152, UK_QUIET);
 
     if (g_files_error[0]) {
         uk_text(fb, W, H, 64, 260, UK_T_HEADING, "This folder cannot be opened.", UK_ERROR);
@@ -2551,7 +2587,7 @@ static void files_draw(uint32_t *fb, int W, int H)
     }
     if (B.files_count == 0) {
         uk_text(fb, W, H, 64, 260, UK_T_HEADING, "This folder is empty.", UK_PAPER);
-        uk_text(fb, W, H, 64, 298, UK_T_BODY, "Add a film or series folder to /data/video.", UK_SECONDARY);
+        uk_text(fb, W, H, 64, 298, UK_T_BODY, B.ntfs ? "No supported videos found on this volume." : "Add a film or series folder to /data/video.", UK_SECONDARY);
         uk_text(fb, W, H, 64, 330, UK_T_META, "Press Circle to go back, or Square to refresh.", UK_QUIET);
         return;
     }

@@ -9,4 +9,8 @@
  * centred, with its last line ending at bottom_y. */
 void subfont_draw(uint32_t *fb, int fb_w, int fb_h, const char *text, int bottom_y);
 
+/* Height in pixels of the block subfont_draw() would draw for `text` at this
+ * picture size. The player uses it to keep controls clear of subtitles. */
+int  subfont_height(int fb_w, int fb_h, const char *text);
+
 #endif

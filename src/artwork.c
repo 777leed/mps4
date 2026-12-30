@@ -138,9 +138,9 @@ static Entry *cache_put(const char *key, int w, int h, uint32_t *px)
 static void src_rgb(const unsigned char *rgba, uint32_t *out)
 {
     unsigned a = rgba[3];
-    unsigned r = (rgba[0] * a + 0x23 * (255 - a)) / 255;
-    unsigned g = (rgba[1] * a + 0x16 * (255 - a)) / 255;
-    unsigned b = (rgba[2] * a + 0x13 * (255 - a)) / 255;
+    unsigned r = (rgba[0] * a + 0x10 * (255 - a)) / 255;
+    unsigned g = (rgba[1] * a + 0x10 * (255 - a)) / 255;
+    unsigned b = (rgba[2] * a + 0x12 * (255 - a)) / 255;
     *out = 0xFF000000u | r << 16 | g << 8 | b;
 }
 
@@ -238,19 +238,21 @@ static uint32_t *decode_cover(const char *path, int tw, int th)
 
 /* --- original generated cards -------------------------------------------- */
 
+/* Muted pairs (DESIGN.md section 07): plum/ink, pine/slate, clay/espresso. */
 typedef struct {
-    uint32_t top, bottom, accent;
+    uint32_t top, bottom, arc;
 } Palette;
 
 static const Palette PALETTES[] = {
-    { 0xFFB85A72u, 0xFF3A1828u, 0xFFFFC2CEu },     /* strawberry glaze */
-    { 0xFFD9986Au, 0xFF4A2318u, 0xFFFFE0B8u },     /* cinnamon */
-    { 0xFF7E5140u, 0xFF1E120Fu, 0xFFF2A7B5u },     /* cocoa */
-    { 0xFF9B6B93u, 0xFF2B1830u, 0xFFF3C6E4u },     /* berry jam */
-    { 0xFFE0A85Cu, 0xFF5A2E1Eu, 0xFFFFE9C4u },     /* caramel */
-    { 0xFFC9787Eu, 0xFF34141Cu, 0xFFFFD0C2u },     /* spiced rose */
-    { 0xFFB36A4Cu, 0xFF2A1612u, 0xFFF2A7B5u },     /* baked crust */
+    { 0xFF3A2A3Eu, 0xFF15121Au, 0xFFD3A6BDu },     /* plum / ink */
+    { 0xFF213B36u, 0xFF121820u, 0xFF9CC2B2u },     /* pine / slate */
+    { 0xFF4A2E22u, 0xFF17110Fu, 0xFFE8AE84u },     /* clay / espresso */
 };
+
+static float clamp01(float v)
+{
+    return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
 
 static uint32_t mix_col(uint32_t a, uint32_t b, float t)
 {
@@ -270,46 +272,83 @@ static unsigned long long title_hash(const char *s)
     return h;
 }
 
-static void monogram(const char *title, char *out, size_t size)
+/* Wraps a title into at most max_lines, ellipsizing the last line when the
+ * text continues past it. */
+static int card_wrap(int fpx, const char *text, int max_w, char out[][512], int max_lines)
 {
-    char c[3] = { 0, 0, 0 };
-    const char *p = title;
+    const char *p = text ? text : "";
     int n = 0;
 
-    while (*p && n < 2) {
-        while (*p == ' ' || *p == '-' || *p == ':' || *p == '.')
+    while (*p && n < max_lines) {
+        while (*p && isspace((unsigned char)*p))
             p++;
         if (!*p)
             break;
-        unsigned char ch = (unsigned char)*p;
-        c[n] = (char)toupper(ch);
+        char line[512] = "";
+        while (*p) {
+            const char *ws = p;
+            while (*p && !isspace((unsigned char)*p))
+                p++;
+            size_t wl = (size_t)(p - ws);
+            if (wl > 200)
+                wl = 200;
+            char word[220], cand[760];
+            memcpy(word, ws, wl);
+            word[wl] = '\0';
+            if (line[0])
+                snprintf(cand, sizeof(cand), "%s %s", line, word);
+            else
+                snprintf(cand, sizeof(cand), "%s", word);
+            if (!line[0] || ui_text_width(fpx, cand) <= max_w) {
+                snprintf(line, sizeof(line), "%s", cand);
+            } else {
+                p = ws;
+                break;
+            }
+        }
+        if (n == max_lines - 1) {
+            while (*p && isspace((unsigned char)*p))
+                p++;
+            if (*p) {
+                char rest[1500];
+                size_t used = (size_t)snprintf(rest, sizeof(rest), "%s", line);
+                if (used > 0 && used + 2 < sizeof(rest)) {
+                    rest[used++] = ' ';
+                    rest[used] = '\0';
+                }
+                if (used < sizeof(rest))
+                    snprintf(rest + used, sizeof(rest) - used, "%s", p);
+                ui_fit(fpx, rest, max_w, out[n], 512);
+                n++;
+                break;
+            }
+        }
+        ui_fit(fpx, line, max_w, out[n], 512);
         n++;
-        while (*p && *p != ' ' && *p != '-' && *p != ':' && *p != '.')
-            p++;
     }
-    if (n == 0)
-        c[0] = '?';
-    snprintf(out, size, "%s", c);
+    return n;
 }
 
-static uint32_t *generate_card(const char *title, int kind, int backdrop, int tw, int th)
+/* key picks the palette and arc placement deterministically; H scales the
+ * live title and label so they stay in the standard type sizes. */
+static uint32_t *generate_card(const char *key, const char *title, int kind, int backdrop,
+                               int H, int tw, int th)
 {
     uint32_t *px = malloc((size_t)tw * (size_t)th * 4);
     if (!px)
         return NULL;
-    uint64_t thash = title_hash(title);
-    const Palette *pal = &PALETTES[thash % (sizeof(PALETTES) / sizeof(PALETTES[0]))];
-    int variant = (int)((thash >> 8) % 5);
-    uint32_t top = pal->top, bottom = pal->bottom, accent = pal->accent;
-    if (variant == 1) { uint32_t t = top; top = mix_col(top, bottom, 0.35f); bottom = mix_col(bottom, t, 0.18f); }
-    else if (variant == 2) { bottom = mix_col(bottom, 0xFF000000u, 0.35f); }
-
+    uint64_t kh = title_hash(key && *key ? key : (title ? title : "?"));
+    const Palette *pal = &PALETTES[kh % (sizeof(PALETTES) / sizeof(PALETTES[0]))];
+    float var = (float)((kh >> 11) & 255u) / 255.0f;
     float w = (float)tw, h = (float)th;
-    float cx = backdrop ? w * 0.84f : w * 0.5f;
-    float cy = backdrop ? h * 0.44f : h * 0.43f;
-    float ring_r = backdrop ? h * 0.40f : w * 0.36f;
-    if (ring_r > (backdrop ? h * 0.62f : h * 0.34f))
-        ring_r = backdrop ? h * 0.62f : h * 0.34f;
+
+    /* One large cropped arc on the right, like the edge of a cinnamon roll. */
+    float cx = backdrop ? w * (0.84f + 0.06f * var) : w * (0.90f + 0.10f * var);
+    float cy = backdrop ? h * (0.40f + 0.14f * var) : h * (0.28f + 0.14f * var);
+    float rad = backdrop ? h * (0.42f + 0.10f * var) : w * (0.50f + 0.10f * var);
+    float thick = backdrop ? h * (0.085f + 0.02f * var) : w * (0.12f + 0.02f * var);
+    float half_t = thick * 0.5f;
+
     for (int y = 0; y < th; y++) {
         uint32_t *row = px + (size_t)y * tw;
         float v = (float)y / (h > 1.0f ? h - 1.0f : 1.0f);
@@ -317,74 +356,44 @@ static uint32_t *generate_card(const char *title, int kind, int backdrop, int tw
             float u = (float)x / (w > 1.0f ? w - 1.0f : 1.0f);
             uint32_t col;
             if (backdrop) {
-                col = mix_col(mix_col(0xFF160E0Bu, mix_col(top, bottom, 0.35f), u * 0.84f), bottom, v * 0.40f);
+                /* Quiet ink on the left where the live copy sits, colour on the right. */
+                uint32_t right = mix_col(pal->top, pal->bottom, clamp01(v * 0.9f));
+                float f = u * u * 0.86f;
+                col = mix_col(0xFF101012u, right, f);
             } else {
-                col = mix_col(top, bottom, v * 0.88f + u * 0.12f);
+                col = mix_col(pal->top, pal->bottom, clamp01(v * 0.86f + u * 0.10f));
             }
             float dx = (float)x + 0.5f - cx, dy = (float)y + 0.5f - cy;
             float dist = sqrtf(dx * dx + dy * dy);
-            /* soft radial lift behind the rings */
-            float glow = 1.0f - dist / (ring_r * 1.9f);
-            if (glow > 0.0f) {
-                glow *= glow;
-                col = mix_col(col, accent, glow * (backdrop ? 0.16f : 0.20f));
-            }
-            /* concentric rings, like a cinnamon roll seen from above */
-            float rr = dist / ring_r;
-            if (rr > 0.10f && rr < 1.12f) {
-                float ring = sinf(rr * 22.0f + (backdrop ? 0.7f : 0.0f));
-                float line = 1.0f - fabsf(ring);
-                if (line > 0.72f)
-                    col = mix_col(col, accent, (line - 0.72f) / 0.28f * (backdrop ? 0.20f : 0.24f));
-            }
-            if (!backdrop) {
-                /* little sugar dots in the upper area */
-                float sx = fmodf((float)x * 0.137f + (float)(thash & 255) * 0.03f, 1.0f) - 0.10f;
-                float sy = fmodf((float)y * 0.173f + (float)((thash >> 8) & 255) * 0.03f, 1.0f) - 0.10f;
-                if (sx * sx + sy * sy < 0.0011f)
-                    col = mix_col(col, 0xFFFFF2DEu, 0.42f);
+            float band = fabsf(dist - rad);
+            float cov = half_t - band + 0.5f;
+            if (cov > 0.0f) {
+                if (cov > 1.0f)
+                    cov = 1.0f;
+                col = mix_col(col, pal->arc, cov * (backdrop ? 0.50f : 0.62f));
             }
             row[x] = col;
         }
     }
 
-    /* Monogram and kind label, drawn with the shared Noto Sans cache. */
-    char mono[8];
-    monogram(title, mono, sizeof(mono));
-    int mono_px = (int)((backdrop ? h * 0.25f : w * (strlen(mono) > 1 ? 0.36f : 0.46f)));
-    if (mono_px < 14) mono_px = 14;
-    if (!backdrop && mono_px > (int)(h * 0.36f)) mono_px = (int)(h * 0.36f);
-    int mw = ui_text_width(mono_px, mono);
-    int mx = (int)(backdrop ? (cx - mw * 0.5f) : ((w - mw) * 0.5f));
-    int mb = (int)(backdrop ? (cy + mono_px * 0.34f) : (cy + mono_px * 0.34f));
     if (!backdrop) {
-        /* the poster's monogram sits a little above the centre */
-        mb = (int)(h * 0.45f + mono_px * 0.34f);
-    }
-    ui_text(px, tw, th, mx, mb, mono_px, mono, 0xFFFFF2DEu);
-
-    if (!backdrop) {
-        int lpx = (int)(w * 0.078f);
-        if (lpx < 9) lpx = 9;
-        const char *label = kind == 0 ? "SERIES" : "FILM";
-        int lw = ui_text_width(lpx, label);
-        int lx = (tw - lw) / 2;
-        int ly = th - (int)(h * 0.065f);
-        ui_text(px, tw, th, lx, ly, lpx, label, accent);
-        /* a thin accent rule above the label */
-        int rule_w = lpx * 2;
-        int rx = (tw - rule_w) / 2, ry = ly - lpx - (int)(h * 0.018f);
-        if (ry > 4) {
-            for (int yy = ry; yy < ry + 2 && yy < th; yy++)
-                for (int xx = rx; xx < rx + rule_w && xx < tw; xx++)
-                    if (xx >= 0 && yy >= 0)
-                        px[(size_t)yy * tw + xx] = accent;
-        }
-    } else {
-        int lpx = (int)(h * 0.07f);
-        if (lpx < 9) lpx = 9;
-        const char *label = kind == 0 ? "SERIES" : "FILM";
-        ui_text(px, tw, th, (int)(w * 0.06f), (int)(h * 0.90f), lpx, label, accent);
+        /* Generated covers carry the title and kind, set live at standard sizes. */
+        int pad = uk_px(H, 10.0f);
+        if (pad < 4)
+            pad = 4;
+        int max_w = tw - 2 * pad;
+        int tpx = uk_font(H, UK_T_BODY);
+        int lpx = uk_font(H, UK_T_META);
+        int step = uk_px(H, UK_L_META);
+        char lines[3][512];
+        int n = card_wrap(tpx, title && *title ? title : "Untitled", max_w, lines, 3);
+        int label_base = pad + lpx;
+        uint32_t label_col = mix_col(pal->arc, UK_PAPER, 0.55f);
+        ui_text(px, tw, th, pad, label_base, lpx, kind == 0 ? "Series" : "Film", label_col);
+        int last_base = th - pad;
+        int first_base = last_base - (n > 0 ? n - 1 : 0) * step;
+        for (int i = 0; i < n; i++)
+            ui_text(px, tw, th, pad, first_base + i * step, tpx, lines[i], UK_PAPER);
     }
     return px;
 }
@@ -525,7 +534,7 @@ void art_draw_generated(uint32_t *fb, int W, int H, const char *key, const char 
         /* The placeholder's monogram is drawn into its own small bitmap, so
          * temporarily lift the screen clip set by the scrolling panel. */
         ui_clear_clip();
-        uint32_t *px = generate_card(title ? title : "Untitled", kind, backdrop, tw, th);
+        uint32_t *px = generate_card(key, title ? title : "Untitled", kind, backdrop, H, tw, th);
         uk_clip_reapply();
         if (!px)
             return;

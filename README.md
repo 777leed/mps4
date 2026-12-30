@@ -13,9 +13,12 @@ running GoldHEN. It is built as a native homebrew `.pkg` with the OpenOrbis
 toolchain and FFmpeg, and is based on the playback engine of
 [Orbis Mozi](https://github.com/goph-R/OrbisMozi).
 
-> **Status: 0.2.0 — library and home screen.** Cinnamonroll now has a full
-> premium library interface: Home with a featured hero and Continue Watching,
-> Browse, Search, series and film pages, Settings, and a re-themed player.
+> **Status: 0.3.0 — design direction.** Cinnamonroll's interface has been
+> rebuilt around the cinematic direction in [DESIGN.md](DESIGN.md): a
+> full-bleed hero with a quiet left scrim, one horizontal navigation line,
+> crisp shelves and focus rings, glass controls over art, timed cubic motion
+> and a restrained playback strip that stays clear of subtitles. Error
+> screens explain missing files and playback failures in plain language.
 > When the PS4 is online it automatically fetches artwork and descriptions
 > from TMDB (optional key), AniList and Jikan, caches them on the console,
 > and falls back to original generated cards when offline or unmatched.
@@ -29,13 +32,20 @@ toolchain and FFmpeg, and is based on the playback engine of
   resume.
 - Library view: each top-level folder becomes a series; loose videos become
   films. Home, Browse, Search, series/film pages and Settings are all driven
-  by the controller.
+  by the controller, with a single focus ring and cinematic fade/scrim
+  composition at 720p and 1080p.
 - Continue Watching and per-file resume stored in
-  `/data/cinnamonroll/history.tsv`.
+  `/data/cinnamonroll/history.tsv`; return from playback restores the page,
+  shelf and selection.
 - Automatic online artwork and descriptions (TMDB, AniList, Jikan) while
   online, cached in `/data/cinnamonroll/cache/` so later starts are instant
   and offline-friendly. Local artwork always wins.
-- Original generated poster and backdrop cards for unmatched titles.
+- Original generated poster and backdrop cards for unmatched titles, with
+  quiet palettes, a cropped cinnamon arc and live titles.
+- Playback controls: Cross shows a shallow bottom strip with title, elapsed
+  time, thin apricot timeline and duration, moved above visible subtitles;
+  track changes show one compact label for about 1.5 seconds. Missing files
+  and playback failures show clear error screens with return/rescan actions.
 - Local-only media: no USB media access and no network shares or video
   streaming.
 - Everything is packaged as `IV0000-CINN00001_00-CINNAMONROLL0000.pkg`.
@@ -96,7 +106,7 @@ Use **Settings → Rescan library** after adding or removing files (the raw
 |---|---|---|
 | D-pad | Navigate rows, cards and lists | Up/down: volume; left/right: 10 seconds back/forward |
 | L1 / R1 | Switch Home, Browse, Search, Settings | 10 minutes back/forward |
-| Cross | Select, open, play, type | Show overlay |
+| Cross | Select, open, play, type | Show the control strip |
 | Circle | Back / up one level | Pause and open the menu |
 | Square | Play selected title; edit search; delete in keyboard | Next audio track |
 | OPTIONS | Finish on-screen keyboard | Next subtitle track |
@@ -131,16 +141,18 @@ For a local build and for the PC test harness, see
 
 ## Roadmap
 
-- **0.2.0 (this build):** Cinnamonroll design system, Home, Browse, Search,
-  series/film pages, Continue Watching, Settings, automatic online
+- **0.3.0 (this build):** DESIGN.md overhaul across Home, shelves, focus,
+  Browse, Search, series/film pages, Settings, Files, playback strip, pause
+  menu, generated art and error screens.
+- **0.2.0:** library and home screen, Continue Watching, automatic online
   artwork/metadata with offline cache and generated fallback cards.
 - **0.1.4:** cached framebuffer, smooth timeline overlay.
 - **0.1.3:** lighter timeline overlay, frame-drop diagnostics.
 - **0.1.2:** AV1 via dav1d, clean decoder-failure handling.
 - **0.1.1:** MP4/seek fixes, input and decoder diagnostics.
 - **0.1.0:** foundation, local browser, build pipeline.
-- **0.3.0:** re-themed player overlay, Up Next countdown, autoplay.
-- **0.4.0:** polish, release checklist and package.
+- **0.4.0:** player experience (Up Next countdown, autoplay), polish and
+  release checklist based on PS4 test feedback.
 
 Details are in [docs/roadmap.md](docs/roadmap.md).
 

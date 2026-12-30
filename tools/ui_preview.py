@@ -60,7 +60,24 @@ FIXTURE_DIRS = {
     "The Roll Shop": [
         "The Roll Shop - Pilot.mkv",
     ],
+    "Cocoa Club": [
+        "Cocoa Club - Episode 01.mkv",
+    ],
+    "Maple Street": [
+        "Maple Street - Episode 01.mkv",
+    ],
+    "Sugar Moon": [
+        "Sugar Moon - Episode 01.mkv",
+    ],
+    "Vanilla Bean": [
+        "Vanilla Bean - Episode 01.mkv",
+    ],
 }
+FIXTURE_GENERATED_FILES = [
+    "Paper Lanterns.mkv",
+    "Quiet Harbor.mkv",
+    "Slow Morning.mkv",
+]
 FIXTURE_ROOT_FILES = [
     "A Really Long Movie Title That Keeps Going And Going Until It Runs Out Of Room On Screen (2024) 1080p BluRay.mkv",
     "Big Buck Bunny (2008).mp4",
@@ -76,11 +93,13 @@ KEY_ROWS = [
     "456789'-._",
 ]
 
-# Warm Cinnamonroll palettes: top, bottom, glow one, glow two, swirled ring.
+# Fixture art palettes (top, bottom, glow one, glow two, swirled ring). One
+# title uses a very bright palette to check the hero scrims against white art.
 PALETTE_CINNAMON = ((46, 27, 21), (14, 9, 7), (217, 152, 106), (242, 167, 181), (255, 242, 222))
-PALETTE_BERRY = ((58, 25, 36), (18, 10, 14), (242, 167, 181), (217, 152, 106), (255, 242, 222))
-PALETTE_GLAZE = ((84, 47, 35), (27, 15, 12), (255, 236, 210), (240, 170, 120), (242, 167, 181))
-PALETTE_COCOA = ((33, 23, 34), (11, 8, 13), (208, 112, 133), (217, 152, 106), (255, 242, 222))
+PALETTE_BERRY = ((74, 36, 48), (24, 16, 22), (230, 170, 185), (200, 140, 150), (245, 230, 225))
+PALETTE_GLAZE = ((248, 240, 228), (205, 180, 150), (255, 245, 220), (255, 210, 165), (250, 236, 214))
+PALETTE_COCOA = ((38, 30, 36), (12, 10, 14), (150, 110, 130), (200, 150, 110), (230, 220, 210))
+PALETTE_PINE = ((36, 64, 58), (18, 26, 32), (150, 190, 174), (100, 140, 125), (210, 230, 220))
 
 
 def app_version():
@@ -254,9 +273,10 @@ def make_fixture(out_dir):
     fix = os.path.join(out_dir, "fixture")
     video = os.path.join(fix, "video")
     empty = os.path.join(fix, "empty")
+    gen = os.path.join(fix, "gen")
     data = os.path.join(fix, "data")
     empty_data = os.path.join(fix, "empty_data")
-    for d in (video, empty, data, empty_data,
+    for d in (video, empty, gen, data, empty_data,
               os.path.join(data, "cache", "meta"), os.path.join(data, "cache", "art")):
         os.makedirs(d, exist_ok=True)
     for folder, files in FIXTURE_DIRS.items():
@@ -266,14 +286,19 @@ def make_fixture(out_dir):
             open(os.path.join(path, name), "wb").close()
     for name in FIXTURE_ROOT_FILES:
         open(os.path.join(video, name), "wb").close()
+    for name in FIXTURE_GENERATED_FILES:
+        open(os.path.join(gen, name), "wb").close()
 
-    # Local artwork: a folder poster/backdrop for Cinnamon Bakery and sidecar
-    # art for Sintel. Local art always wins over online art.
+    # Local artwork: bright poster+backdrop for Cinnamon Bakery, sidecar art
+    # for Sintel, a poster-only show and a backdrop-only show. Local art
+    # always wins over online art.
     bakery = os.path.join(video, "Cinnamon Bakery")
     write_art(os.path.join(bakery, "poster.png"), 240, 360, PALETTE_GLAZE, False)
     write_art(os.path.join(bakery, "backdrop.png"), 640, 360, PALETTE_GLAZE, True)
     write_art(os.path.join(video, "Sintel (2010).png"), 240, 360, PALETTE_COCOA, False)
     write_art(os.path.join(video, "Sintel (2010)-backdrop.png"), 640, 360, PALETTE_COCOA, True)
+    write_art(os.path.join(video, "Midnight Diner", "poster.png"), 240, 360, PALETTE_BERRY, False)
+    write_art(os.path.join(video, "The Roll Shop", "backdrop.png"), 640, 360, PALETTE_PINE, True)
 
     # Watch history: three in-progress titles (newest first) and one finished
     # film that must stay out of Continue Watching.
@@ -293,9 +318,16 @@ def make_fixture(out_dir):
     with open(os.path.join(data, "settings.txt"), "w", encoding="utf-8") as f:
         f.write("online=1\n")
 
-    # One seeded online metadata entry (no local artwork) for Glaze Dough.
-    # The art files are PNG bytes with the cache's .jpg names; stb_image
-    # detects the format from the bytes.
+    # Seeded online metadata. Cinnamon Bakery keeps its local artwork (local
+    # always wins) but gets a year and overview for the Home hero; Glaze Dough
+    # has no local artwork so its cached poster/backdrop come from the cache;
+    # Big Buck Bunny gets a film overview while keeping generated art.
+    key = meta_key("show", "Cinnamon Bakery")
+    with open(os.path.join(data, "cache", "meta", key + ".txt"), "w", encoding="utf-8") as f:
+        f.write("year=2024\n")
+        f.write("overview=A tiny bakery wakes before dawn, where every burnt batch becomes "
+                "tomorrow's special and the last roll is always saved for a friend.\n")
+        f.write("provider=AniList\n")
     key = meta_key("show", "Glaze Dough")
     with open(os.path.join(data, "cache", "meta", key + ".txt"), "w", encoding="utf-8") as f:
         f.write("year=2024\n")
@@ -307,11 +339,17 @@ def make_fixture(out_dir):
         f.write("backdrop=1\n")
     write_art(os.path.join(data, "cache", "art", key + "_p.jpg"), 240, 360, PALETTE_BERRY, False)
     write_art(os.path.join(data, "cache", "art", key + "_b.jpg"), 640, 360, PALETTE_BERRY, True)
+    key = meta_key("movie", "Big Buck Bunny")
+    with open(os.path.join(data, "cache", "meta", key + ".txt"), "w", encoding="utf-8") as f:
+        f.write("year=2008\n")
+        f.write("overview=A gentle giant of a rabbit makes friends with the forest creatures and "
+                "settles a score with three small troublemakers, in a bright spring meadow.\n")
+        f.write("provider=TMDB\n")
     return fix
 
 
-def type_keys(text):
-    """Script tokens that type text on the in-app fallback keyboard and finish."""
+def type_keys(text, finish=True):
+    """Script tokens that type text on the in-app fallback keyboard."""
     tokens = []
     row = col = 0
     for ch in text.upper():
@@ -338,42 +376,67 @@ def type_keys(text):
             tokens.extend(["l"] * left)
         col = tc
         tokens.append("x")
-    tokens.append("p")                      # OPTIONS = Done
+    if finish:
+        tokens.append("p")                  # OPTIONS = Done
     return " ".join(tokens)
 
 
-# (output name, fixture folder, data folder, PLAYER_KEYS script).
+# (output name, fixture folder, data folder, PLAYER_KEYS script, options).
 # Each script starts with a wait so the first button is seen as a new press;
 # it ends with a wait so the last dumped frame shows the settled screen.
 SCENARIOS = [
-    ("01-home", "video", "data", "1600"),
-    ("02-home-continue", "video", "data", "1500 d 800"),
-    ("03-home-shows", "video", "data", "1500 d d 500 r r 900"),
-    ("04-browse", "video", "data", "1500 R 1300"),
-    ("05-browse-filter", "video", "data", "1500 R 400 u 400 r 900"),
-    ("06-show-detail", "video", "data", "1500 d d x 1300"),
-    ("07-show-seasons", "video", "data", "1500 d d x 700 u u u u r 1000"),
-    ("08-movie-detail", "video", "data", "1500 d d d r r x 1300"),
-    ("09-search-keyboard", "video", "data", "1500 R R 500 x 900"),
-    ("10-search-results", "video", "data", "1500 R R 500 x " + type_keys("the") + " 600 d 1200"),
-    ("11-settings", "video", "data", "1500 L 1200"),
-    ("12-settings-keyboard", "video", "data", "1500 L 500 d x 900"),
-    ("13-files-fallback", "video", "data", "1500 L 500 d d d d d x 1200"),
-    ("14-home-empty", "empty", "empty_data", "1300"),
+    ("01-home-rest", "video", "data", "1600", {}),
+    ("02-home-continue", "video", "data", "1500 d 1000", {}),
+    ("03-home-shows-scroll", "video", "data", "1500 d d r r r r r r r r 1000", {}),
+    ("04-home-movies-scrolled", "video", "data", "1500 d d d 1000", {}),
+    ("05-home-generated", "gen", "empty_data", "1500", {}),
+    ("06-browse", "video", "data", "1500 R 1000", {}),
+    ("07-browse-filter", "video", "data", "1500 R 500 u 500 r 1000", {}),
+    ("08-show-detail", "video", "data", "1500 d d x 1000", {}),
+    ("09-show-seasons", "video", "data", "1500 d d x 500 u u u u r 1000", {}),
+    ("10-show-poster-only", "video", "data", "1500 d d r r r r x 1000", {}),
+    ("11-movie-resume", "video", "data", "1500 d d d r x 1000", {}),
+    ("12-movie-long-title", "video", "data", "1500 d d d x 1000", {}),
+    ("13-search-empty", "video", "data", "1500 R R 1000", {}),
+    ("14-search-keyboard", "video", "data", "1500 R R 500 x 900", {}),
+    ("15-search-results", "video", "data",
+     "1500 R R 500 x " + type_keys("the") + " 800 d 700", {}),
+    ("16-search-no-results", "video", "data",
+     "1500 R R 500 x " + type_keys("zzz") + " 800", {}),
+    ("17-settings", "video", "data", "1500 L 1000", {}),
+    ("18-settings-keyboard", "video", "data",
+     "1500 L 500 d x " + type_keys("tmdb", finish=False) + " 700", {}),
+    ("19-files", "video", "data", "1500 L 500 d d d d d x 1000", {}),
+    ("20-files-folder", "video", "data", "1500 L 500 d d d d d x 500 x 1000", {}),
+    ("21-home-empty", "empty", "empty_data", "1500", {}),
+    ("22-home-1080p", "video", "data", "1600", {"size": "1920x1080"}),
+    ("23-notice-missing", "video", "data", "1600 o 300", {
+        "notice": ("This file has moved or been removed.",
+                   "Rescan the library, or open Files to check /data/video.", "1")}),
+    ("24-notice-playback", "video", "data", "1600 o 300", {
+        "notice": ("Couldn\u2019t play this file.", "This file is not a supported video.", "0")}),
 ]
 
 
-def render(exe, fix, out_dir, name, folder, data_folder, keys):
+def render(exe, fix, out_dir, name, folder, data_folder, keys, opts=None):
+    opts = opts or {}
     dump = os.path.join(out_dir, "dump-" + name)
     shutil.rmtree(dump, ignore_errors=True)
     os.makedirs(dump)
     env = os.environ.copy()
     env["CINNAMONROLL_LOCAL"] = os.path.join(fix, folder)
     env["PLAYER_DATA"] = os.path.join(fix, data_folder)
-    env["PLAYER_SIZE"] = "1280x720"
+    env["PLAYER_SIZE"] = opts.get("size", "1280x720")
     env["PLAYER_KEYS"] = keys
     env["PLAYER_DUMP_DIR"] = dump
     env["PLAYER_DUMP_EVERY"] = "30"         # every half second at 60 Hz
+    for key in ("PLAYER_NOTICE_TITLE", "PLAYER_NOTICE_DETAIL", "PLAYER_NOTICE_MISSING"):
+        env.pop(key, None)
+    if "notice" in opts:
+        title, detail, missing = opts["notice"]
+        env["PLAYER_NOTICE_TITLE"] = title
+        env["PLAYER_NOTICE_DETAIL"] = detail
+        env["PLAYER_NOTICE_MISSING"] = missing
     subprocess.run([exe], cwd=ROOT, env=env, check=True)
     frames = sorted(glob.glob(os.path.join(dump, "frame_*.ppm")))
     if not frames:
@@ -390,8 +453,8 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     exe = build_preview(out_dir)
     fix = make_fixture(out_dir)
-    for name, folder, data_folder, keys in SCENARIOS:
-        png, w, h = render(exe, fix, out_dir, name, folder, data_folder, keys)
+    for name, folder, data_folder, keys, opts in SCENARIOS:
+        png, w, h = render(exe, fix, out_dir, name, folder, data_folder, keys, opts)
         print(f"{os.path.relpath(png, ROOT)}: {w}x{h}")
 
 

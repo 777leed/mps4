@@ -74,5 +74,6 @@ Multichannel audio is mixed down to stereo.
   1920x1080 for larger ones.
 - Jumps land on the nearest keyframe; changing audio track jumps back to the
   last keyframe.
-- Only one resume position is remembered by the current engine. Per-file
-  history and Continue Watching are planned for 0.2.0.
+- The player engine still remembers only the last position; the library
+  keeps per-file watch history in `/data/cinnamonroll/history.tsv` and uses
+  it for Continue Watching and resume points.

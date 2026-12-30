@@ -7,19 +7,55 @@
 
 #include <stdint.h>
 
-#define UK_CREAM       0xFFFFF2DEu
-#define UK_TEXT        0xFFFFF4E8u
-#define UK_SOFT        0xFFE8D5C4u
-#define UK_MUTED       0xFFC7B5A6u
-#define UK_DIM         0xFF927D70u
-#define UK_BERRY       0xFFF2A7B5u
-#define UK_BERRY_DEEP  0xFFD07085u
-#define UK_CINNAMON    0xFFD9986Au
-#define UK_ESPRESSO    0xFF160E0Bu
-#define UK_COCOA       0xFF231613u
-#define UK_PANEL       0xFF2B1C17u
-#define UK_PANEL_HI    0xFF3A2620u
-#define UK_GREEN       0xFF8FD6A4u
+/* Semantic palette from DESIGN.md, opaque colours; alpha is passed
+ * separately to the drawing helpers. */
+#define UK_INK         0xFF101012u
+#define UK_RAISED      0xFF212124u
+#define UK_GLASS       0xFF29292Du
+#define UK_PAPER       0xFFFAF6EFu
+#define UK_SECONDARY   0xFFCBC8C4u
+#define UK_QUIET       0xFFA6A3A1u
+#define UK_APRICOT     0xFFF2AB79u
+#define UK_ERROR       0xFFFFADA4u
+
+/* Alpha values used with the roles above (0..255). */
+#define UK_GLASS_A     209
+#define UK_EDGE_A      41
+
+/* Compatibility aliases for older call sites. */
+#define UK_CREAM       UK_PAPER
+#define UK_TEXT        UK_PAPER
+#define UK_SOFT        UK_SECONDARY
+#define UK_MUTED       UK_QUIET
+#define UK_DIM         0xFF7A7876u
+#define UK_BERRY       UK_APRICOT
+#define UK_BERRY_DEEP  0xFFC9845Au
+#define UK_CINNAMON    UK_APRICOT
+#define UK_ESPRESSO    UK_INK
+#define UK_COCOA       0xFF17171Au
+#define UK_PANEL       UK_RAISED
+#define UK_PANEL_HI    0xFF2C2C30u
+#define UK_GREEN       0xFF9BD8ACu
+
+/* Corner radii (design pixels). */
+#define UK_R_ART       8.0f
+#define UK_R_SHEET     12.0f
+#define UK_R_PILL      24.0f
+
+/* Standard type sizes (design pixels). */
+#define UK_T_HERO      46.0f
+#define UK_T_PAGE      32.0f
+#define UK_T_HEADING   24.0f
+#define UK_T_ACTION    20.0f
+#define UK_T_BODY      18.0f
+#define UK_T_META      16.0f
+
+#define UK_L_HERO      50.0f
+#define UK_L_PAGE      40.0f
+#define UK_L_HEADING   30.0f
+#define UK_L_ACTION    26.0f
+#define UK_L_BODY      24.0f
+#define UK_L_META      22.0f
 
 enum { UK_BTN_CROSS = 0, UK_BTN_CIRCLE, UK_BTN_SQUARE, UK_BTN_TRIANGLE, UK_BTN_OPTIONS,
        UK_BTN_L1, UK_BTN_R1 };
@@ -57,7 +93,7 @@ float uk_text_fit(uint32_t *fb, int W, int H, float x, float baseline, float px,
 int   uk_text_wrap(uint32_t *fb, int W, int H, float x, float baseline, float px,
                    const char *text, float max_w, int max_lines, float line_h, uint32_t col);
 
-/* Footer hints: a round controller badge followed by its label. */
+/* Footer hints: a small controller badge followed by its quiet label. */
 void  uk_hint(uint32_t *fb, int W, int H, float *x, int button, const char *label);
 void  uk_pad_icon(uint32_t *fb, int W, int H, float cx, float cy, float r, int button,
                   uint32_t bg, uint32_t fg);

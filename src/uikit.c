@@ -387,6 +387,19 @@ static void glyph_segment(uint32_t *fb, int W, int H, float ax, float ay, float 
 void uk_pad_icon(uint32_t *fb, int W, int H, float cx, float cy, float r, int button,
                  uint32_t bg, uint32_t fg)
 {
+    if (button == UK_BTN_L1 || button == UK_BTN_R1) {
+        /* Bumper: a small pill with L1/R1 inside. */
+        float s = uk_scale(H);
+        float half_w = r * 1.45f, half_h = r * 0.88f;
+        uk_rrect(fb, W, H, cx - half_w, cy - half_h, half_w * 2.0f, half_h * 2.0f,
+                 half_h, bg, 255);
+        const char *tag = button == UK_BTN_L1 ? "L1" : "R1";
+        int fpx = uk_font(H, r * 0.98f);
+        int tw = ui_text_width(fpx, tag);
+        ui_text(fb, W, H, (int)lroundf(cx * s) - tw / 2, (int)lroundf(cy * s) + fpx / 3,
+                fpx, tag, fg);
+        return;
+    }
     uk_circle(fb, W, H, cx, cy, r, bg, 255);
     float g = r * 0.50f, th = r * 0.24f;
     if (button == UK_BTN_CROSS) {
@@ -440,17 +453,6 @@ void uk_pad_icon(uint32_t *fb, int W, int H, float cx, float cy, float r, int bu
         glyph_segment(fb, W, H, cx, top, cx - g * 1.05f, bot, th, fg, 255);
         glyph_segment(fb, W, H, cx, top, cx + g * 1.05f, bot, th, fg, 255);
         glyph_segment(fb, W, H, cx - g * 1.05f, bot, cx + g * 1.05f, bot, th, fg, 255);
-    } else if (button == UK_BTN_L1 || button == UK_BTN_R1) {
-        /* Bumper: small L1/R1 letters inside a wider pill. */
-        float s = uk_scale(H);
-        float half_w = r * 1.45f, half_h = r * 0.88f;
-        uk_rrect(fb, W, H, cx - half_w, cy - half_h, half_w * 2.0f, half_h * 2.0f,
-                 half_h, bg, 255);
-        const char *tag = button == UK_BTN_L1 ? "L1" : "R1";
-        int fpx = uk_font(H, r * 0.98f);
-        int tw = ui_text_width(fpx, tag);
-        ui_text(fb, W, H, (int)lroundf(cx * s) - tw / 2, (int)lroundf(cy * s) + fpx / 3,
-                fpx, tag, fg);
     } else {
         /* OPTIONS: three small dots */
         uk_circle(fb, W, H, cx - g * 0.85f, cy, r * 0.15f, fg, 255);
@@ -499,8 +501,9 @@ void uk_play_icon(uint32_t *fb, int W, int H, float cx, float cy, float r,
 
 void uk_hint(uint32_t *fb, int W, int H, float *x, int button, const char *label)
 {
-    float cy = 691.0f;
-    uk_pad_icon(fb, W, H, *x + 11.0f, cy, 10.5f, button, UK_CREAM, UK_ESPRESSO);
-    float after = uk_text(fb, W, H, *x + 29.0f, 697.0f, 16.0f, label, UK_SOFT);
+    const float cy = 686.0f, r = 8.5f;
+    float hw = (button == UK_BTN_L1 || button == UK_BTN_R1) ? r * 1.45f : r;
+    uk_pad_icon(fb, W, H, *x + hw, cy, r, button, UK_PAPER, UK_INK);
+    float after = uk_text(fb, W, H, *x + hw * 2.0f + 8.0f, 692.0f, UK_T_META, label, UK_QUIET);
     *x = after + 24.0f;
 }

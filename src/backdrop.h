@@ -1,4 +1,4 @@
-/* The menu background: an abstract blue picture with dust drifting upwards. */
+/* The menu background: solid Ink, with artwork and scrims drawn on top. */
 #ifndef BACKDROP_H
 #define BACKDROP_H
 

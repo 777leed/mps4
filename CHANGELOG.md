@@ -2,6 +2,45 @@
 
 All notable changes to Cinnamonroll are listed here.
 
+## 0.3.0 — design direction
+
+- Implemented [DESIGN.md](DESIGN.md) across the native interface: Ink,
+  Raised, Glass, Paper, Secondary, Quiet, Apricot and Error semantic colours;
+  Noto Sans Regular type scale; 8/12/24 radii and measured button widths.
+- Home rebuilt around a full-bleed hero, top ink fade, bright-safe left
+  scrim, bottom floor fade and a single horizontal navigation line. Hero
+  copy and actions scroll together with the backdrop; header fades to solid
+  Ink; returning to the hero restores the top.
+- Shelves: Continue Watching 256x144 stills with inset 4px apricot progress,
+  poster rows with a stable selected title line, hidden empty shelves,
+  clamped scroll bounds and three-screen focus ring (paper + ink separator)
+  with a 3px lift drawn last.
+- Timed cubic ease-out motion from `plat_time_us()`: focus lift/settle,
+  135ms shelf reveal (85ms repeat without lifts), 175ms shelf changes,
+  160ms Details copy entry, 120ms back settle and 100/140ms playback strip
+  fades, with a reduced-motion zero-duration path.
+- Browse keeps a six-column centered grid with filter chips; Search keeps
+  seven columns, shows the query with one edit hint, Square edits, and
+  Cancel restores the previous query and focus; series pages align episode
+  columns with season chips; film pages show Start over only with saved
+  progress; Settings and Files use simple lists with right-aligned values
+  and masked credentials; the selected setting's explanation stays visible.
+- Original generated artwork rewritten with muted plum/ink, pine/slate and
+  clay/espresso palettes, a large cropped arc on the right, live wrapped
+  titles on covers and poster-only heroes composed over a quiet backdrop.
+- Playback strip: Cross shows a shallow fade with title, elapsed time, thin
+  apricot timeline and duration; the strip moves above text or picture
+  subtitles when needed; track/seek/volume/continue messages replace one
+  compact label in place for about 1.5 seconds. Video and subtitles stay
+  stationary; Circle still pauses and opens the pause sheet, now in the
+  Raised/Paper palette, and Triangle keeps diagnostics.
+- Friendly error surfaces for missing files (Cross rescans, Square opens
+  Files, Circle returns) and playback failures (verified reason when known,
+  Circle returns to the previous selection).
+- Host UI previews now cover 24 scenarios at 720p and 1080p, including
+  bright, poster-only, backdrop-only and fully generated libraries, search
+  and settings keyboards, empty folders, error notices and long titles.
+
 ## 0.2.0 — library and home screen
 
 - New Cinnamonroll interface in a 1280x720 design space: Home, Browse, Search,

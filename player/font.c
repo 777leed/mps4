@@ -12,7 +12,7 @@ BLOB(font_ui_blob, FONT_UI_FILE);
 BLOB(font_sub_blob, FONT_SUB_FILE);
 
 #define FACES       2
-#define SIZES       6           /* pixel sizes kept ready per face */
+#define SIZES       10          /* pixel sizes kept ready per face */
 #define MIN_PX      6
 #define MAX_PX      400
 

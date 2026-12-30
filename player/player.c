@@ -1090,84 +1090,217 @@ static unsigned draw_pics(uint32_t *fb, int W, int H, double clock, int floor_y,
     return sig;
 }
 
-/* --- the overlay: what any button press brings up over the picture ---------- */
+/* --- the overlay: what Cross brings up over the picture -------------------- */
 
-/* Sizes follow the mockup of Orbis Mozi's overlay, which is drawn 1080
- * lines high; here they are measured from the system's size setting (see ui_ref) and
- * counted from its bottom edge. */
+/* Design measures at 1280x720; the overlay is measured against the 1080-line
+ * reference like the rest of the player. */
 static int ov(int v, int R) { int s = (v * R + 540) / 1080; return s < 1 ? 1 : s; }
 
-static int overlay_height(int W, int H) { return ov(320, ui_ref(W, H)); }
+#define OV_INK      0xFF101012u
+#define OV_RAISED   0xFF212124u
+#define OV_PAPER    0xFFFAF6EFu
+#define OV_SECOND   0xFFCBC8C4u
+#define OV_APRICOT  0xFFF2AB79u
+#define OV_MDOT     "\xC2\xB7"
 
-/* The white frame around the position bar. */
-static void overlay_bar(int W, int H, int *x, int *y, int *w, int *h)
+static int overlay_reduced_motion(void)
 {
-    int R = ui_ref(W, H), mx = ov(84, R);
-
-    *x = mx;
-    *y = H - ov(260, R);
-    *w = W - 2 * mx;
-    *h = ov(45, R);
+    static int cached = -1;
+    if (cached < 0) {
+        const char *env = getenv("CINNAMONROLL_REDUCED_MOTION");
+        cached = env && *env && strcmp(env, "0") != 0 ? 1 : 0;
+    }
+    return cached;
 }
 
-/* Eased bottom gradient of the overlay: same curve as one ui_dim() per row,
- * done in a single tight pass over the framebuffer so the stride, bounds and
- * loop setup are not repeated hundreds of times per frame. */
-static void overlay_gradient(uint32_t *fb, int W, int H, int y0, int hh)
+static int overlay_height(int W, int H) { return ov(156, ui_ref(W, H)); }
+
+/* The thin timeline when the strip is at rest; used for mouse clicks and for
+ * the bottom hover strip. */
+static void overlay_bar(int W, int H, int *x, int *y, int *w, int *h)
 {
-    if (y0 < 0) { hh += y0; y0 = 0; }
-    if (y0 + hh > H) hh = H - y0;
-    if (hh <= 0)
+    int R = ui_ref(W, H), mx = ov(96, R);
+
+    *x = mx;
+    *y = H - ov(72, R);
+    *w = W - 2 * mx;
+    *h = ov(24, R);
+}
+
+static void strip_blend_px(uint32_t *d, uint32_t col, int alpha)
+{
+    if (alpha <= 0)
         return;
+    if (alpha >= 255) {
+        *d = 0xFF000000u | (col & 0x00FFFFFFu);
+        return;
+    }
+    unsigned ia = (unsigned)(255 - alpha);
+    unsigned dr = (*d >> 16) & 255, dg = (*d >> 8) & 255, db = *d & 255;
+    unsigned sr = (col >> 16) & 255, sg = (col >> 8) & 255, sb = col & 255;
+    unsigned r = (dr * ia + sr * (unsigned)alpha) / 255;
+    unsigned g = (dg * ia + sg * (unsigned)alpha) / 255;
+    unsigned b = (db * ia + sb * (unsigned)alpha) / 255;
+    *d = 0xFF000000u | r << 16 | g << 8 | b;
+}
+
+static void strip_fill(uint32_t *buf, int W, int H, int x, int y, int w, int h,
+                       uint32_t col, int alpha)
+{
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > W) w = W - x;
+    if (y + h > H) h = H - y;
+    if (w <= 0 || h <= 0 || alpha <= 0)
+        return;
+    for (int py = y; py < y + h; py++) {
+        uint32_t *row = buf + (size_t)py * W + x;
+        for (int px = 0; px < w; px++)
+            strip_blend_px(&row[px], col, alpha);
+    }
+}
+
+/* Title on the strip: the file's own name without its folder and extension. */
+static void video_title(const char *path, char *out, int out_size)
+{
+    const char *base = path ? path : "";
+
+    for (const char *p = base; *p; p++)
+        if (*p == '/' || *p == '\\')
+            base = p + 1;
+    snprintf(out, (size_t)out_size, "%s", base);
+    char *dot = strrchr(out, '.');
+    if (dot && dot != out)
+        *dot = '\0';
+}
+
+/* The shallow bottom strip: fade, title, elapsed, apricot timeline, duration.
+ * It is drawn onto a copy of the picture region first so `alpha` fades only
+ * the strip, never the picture or subtitles. sub_top is the top edge of any
+ * visible subtitle (pixels); the strip sits above it when needed. */
+static void draw_overlay(uint32_t *fb, int W, int H, double position, double duration,
+                         const char *title, int sub_top, int alpha)
+{
+    static uint32_t *buf;
+    static size_t buf_cap;
+
+    if (alpha <= 0)
+        return;
+    int R = ui_ref(W, H), hh = overlay_height(W, H);
+    int bottom = H;
+    if (sub_top < H) {
+        int want = sub_top - ov(16, R);
+        if (want < hh + ov(8, R))
+            want = hh + ov(8, R);              /* keep the strip on screen for very tall subtitles */
+        if (want < bottom)
+            bottom = want;
+    }
+    int y0 = bottom - hh;
+    if (y0 < 0) { hh += y0; y0 = 0; }
+    if (hh <= 0 || y0 + hh > H)
+        return;
+
+    size_t need = (size_t)W * (size_t)hh;
+    if (need > buf_cap) {
+        uint32_t *grown = realloc(buf, need * sizeof(*buf));
+        if (!grown)
+            return;
+        buf = grown;
+        buf_cap = need;
+    }
+    for (int row = 0; row < hh; row++)
+        memcpy(buf + (size_t)row * W, fb + (size_t)(y0 + row) * W, (size_t)W * sizeof(*buf));
+
+    /* The shallow fade: nothing at the strip's top, warm ink at its foot. */
     for (int row = 0; row < hh; row++) {
         double t = (double)(row + 1) / hh;
-        unsigned keep = (unsigned)(256 - (int)(180.0 * t * t * (3.0 - 2.0 * t)));
+        int a = (int)(205.0 * t * t * (3.0 - 2.0 * t));
+        uint32_t *d = buf + (size_t)row * W;
+        for (int x = 0; x < W; x++)
+            strip_blend_px(&d[x], OV_INK, a);
+    }
+
+    int mx = ov(96, R), tx0 = mx, tw = W - 2 * mx;
+    if (tw < 1) { tx0 = 0; tw = W; }
+    int font_t = ov(28, R), font_m = ov(24, R);
+    char fitted[400];
+    ui_fit(font_t, title ? title : "", tw, fitted, sizeof(fitted));
+    ui_text(buf, W, hh, tx0, hh - ov(102, R), font_t, fitted, OV_PAPER);
+
+    int ty = hh - ov(72, R), th = ov(4, R);
+    if (th < 2) th = 2;
+    strip_fill(buf, W, hh, tx0, ty, tw, th, OV_PAPER, 40);
+    if (!(position > 0))
+        position = 0;
+    if (duration > 0) {
+        double part = position / duration;
+        if (part > 1) part = 1;
+        int fw = (int)((double)tw * part + 0.5);
+        if (fw > 0)
+            strip_fill(buf, W, hh, tx0, ty, fw, th, OV_APRICOT, 255);
+    }
+
+    char a[32], b[32];
+    format_time(a, sizeof(a), position);
+    int base = hh - ov(42, R);
+    ui_text(buf, W, hh, tx0, base, font_m, a, OV_PAPER);
+    if (duration > 0) {
+        format_time(b, sizeof(b), duration);
+        int bw = ui_text_width(font_m, b);
+        ui_text(buf, W, hh, W - mx - bw, base, font_m, b, OV_SECOND);
+    }
+
+    /* Fade the finished strip over the picture. */
+    for (int row = 0; row < hh; row++) {
+        const uint32_t *s = buf + (size_t)row * W;
         uint32_t *d = fb + (size_t)(y0 + row) * W;
-        for (int x = 0; x < W; x++, d++) {
-            uint32_t v = *d;
-            uint32_t rb = ((v & 0x00FF00FFu) * keep >> 8) & 0x00FF00FFu;
-            uint32_t g = ((v & 0x0000FF00u) * keep >> 8) & 0x0000FF00u;
-            *d = 0xFF000000u | rb | g;
+        if (alpha >= 255) {
+            memcpy(d, s, (size_t)W * sizeof(*d));
+        } else {
+            unsigned ia = (unsigned)(255 - alpha);
+            for (int x = 0; x < W; x++) {
+                uint32_t v = d[x], o = s[x];
+                unsigned r = (((v >> 16) & 255) * ia + ((o >> 16) & 255) * (unsigned)alpha) / 255;
+                unsigned g = (((v >> 8) & 255) * ia + ((o >> 8) & 255) * (unsigned)alpha) / 255;
+                unsigned bl = ((v & 255) * ia + (o & 255) * (unsigned)alpha) / 255;
+                d[x] = 0xFF000000u | r << 16 | g << 8 | bl;
+            }
         }
     }
 }
 
-/* The times, the position bar in its white frame, and under them the
- * subtitle and the sound track in use. duration <= 0: unknown. */
-static void draw_overlay(uint32_t *fb, int W, int H, double position, double duration,
-                         const char *sub_name, const char *audio_name)
+/* Highest visible subtitle edge (pixels from the top), for placing the strip. */
+static int picture_top(int W, int H, double clock, double frame_aspect, int frame_w, int frame_h)
 {
-    int R = ui_ref(W, H), font = ov(24, R);
-    int hh = overlay_height(W, H), y0 = H - hh, mx = ov(84, R);
-    int fx, fy, fw, fh;
-    overlay_bar(W, H, &fx, &fy, &fw, &fh);
-    int line = R >= 1000 ? 2 : 1, gap = ov(5, R);
-    int bx = fx + line + gap, by = fy + line + gap, bw = fw - 2 * (line + gap), bh = fh - 2 * (line + gap);
-    int times = fy - ov(15, R), names = fy + fh + ov(62, R);
-    char a[32], b[32], left[200], right[200], fitted[200];
+    int top = H;
 
-    overlay_gradient(fb, W, H, y0, hh);             /* eased: nothing at the top, 70% black at the bottom */
-
-    if (position < 0)
-        position = 0;
-    format_time(a, sizeof(a), position);
-    ui_text(fb, W, H, mx, times, font, a, 0xFFFFFFFFu);
-    if (duration > 0) {
-        double part = position / duration;
-        if (part > 1) part = 1;
-        format_time(b, sizeof(b), duration);
-        ui_text(fb, W, H, W - mx - ui_text_width(font, b), times, font, b, 0xFFFFFFFFu);
-        ui_frame(fb, W, H, fx, fy, fw, fh, line, 0xFFFFFFFFu);
-        osd_fill(fb, W, H, bx, by, bw, bh, 0xFF092F76u);
-        osd_fill(fb, W, H, bx, by, (int)(bw * part), bh, 0xFFFFFFFFu);
+    pthread_mutex_lock(&P.lock);
+    for (int k = 0; k < PIC_CAP; k++) {
+        PicCue *c = &P.pics[k];
+        if (!c->index || !(clock >= c->start && clock < c->end))
+            continue;
+        if (!c->scaled || c->for_w != W || c->for_h != H)
+            pic_scale(c, W, H, frame_aspect, frame_w, frame_h);
+        if (c->scaled && c->sy < top)
+            top = c->sy;
     }
+    pthread_mutex_unlock(&P.lock);
+    return top;
+}
 
-    snprintf(left, sizeof(left), "Subtitles: %s", sub_name);
-    snprintf(right, sizeof(right), "Audio: %s", audio_name);
-    ui_fit(font, left, W / 2 - mx - 20, fitted, sizeof(fitted));
-    ui_text(fb, W, H, mx, names, font, fitted, 0xFFFFFFFFu);
-    ui_fit(font, right, W / 2 - mx - 20, fitted, sizeof(fitted));
-    ui_text(fb, W, H, W - mx - ui_text_width(font, fitted), names, font, fitted, 0xFFFFFFFFu);
+/* One compact message in the top-left, replaced in place. */
+static void draw_flash(uint32_t *fb, int W, int H, const char *text)
+{
+    int R = ui_ref(W, H), mx = ov(96, R), y = ov(84, R), h = ov(48, R), font = ov(24, R);
+    int max_w = W - 2 * mx - ov(32, R);
+    char fitted[300];
+
+    if (!text || !text[0] || max_w < 1)
+        return;
+    ui_fit(font, text, max_w, fitted, sizeof(fitted));
+    int tw = ui_text_width(font, fitted), w = tw + ov(32, R);
+    osd_fill(fb, W, H, mx, y, w, h, OV_RAISED);
+    ui_text(fb, W, H, mx + ov(16, R), y + h / 2 + font * 7 / 20, font, fitted, OV_PAPER);
 }
 
 static void log_to_screen(void *avcl, int level, const char *fmt, va_list ap)
@@ -1805,6 +1938,9 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
     /* --- display loop --- */
     static int show_stats;                          /* triangle toggles; kept between files */
     uint64_t wall_start = 0, last_stat = 0, pause_start = 0, bar_until = 0;
+    float ctl_alpha = 0.0f, ctl_from = 0.0f;        /* control strip opacity, 100 ms in / 140 ms out */
+    uint64_t ctl_start = 0;
+    int ctl_target = 0;
     uint64_t startup_at = plat_time_us();           /* watchdog: must see a picture soon */
     double wall_base = NAN, last_diff = 0.0, convert_total = 0.0, convert_max = 0.0;
     double overlay_total = 0.0, overlay_max = 0.0, overlay_last = 0.0;
@@ -1828,14 +1964,12 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
     int fitted = 0;                                 /* the window was given the video's size once */
     int hovering = 0;                               /* the pointer moved into the bottom strip and is still there */
     int borders_dirty = 0;                          /* frames whose black borders may hold old OSD pixels */
-    int labels_valid = 0, label_sub = 0, label_audio = 0;
-    char sub_name[160] = "No subtitle", audio_name[160] = "No audio";
 
     if (resume_at > 0.0) {                          /* say so, and show where that is */
         char at[32];
         format_time(at, sizeof(at), resume_at);
-        snprintf(note, sizeof(note), " Continuing from %s ", at);
-        note_until = bar_until = plat_time_us() + 4000000;
+        snprintf(note, sizeof(note), "Continuing from %s", at);
+        note_until = plat_time_us() + 3000000;
         seeking = 1;
         seek_goal = file_start + resume_at;
     }
@@ -1904,7 +2038,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         }
         pad_prev = pad;
 
-        if (pressed)                                /* any button brings the overlay up */
+        if (pressed & PAD_CROSS)                    /* Cross brings up the control strip */
             bar_until = now + 3000000;
         if ((pressed & PAD_CIRCLE) && !menu_wanted)
             menu_wanted = now;                      /* opens over the next picture */
@@ -1913,9 +2047,9 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         if (pressed & (PAD_FLIP_H | PAD_FLIP_V)) {  /* the picture in a mirror, or upside down */
             if (pressed & PAD_FLIP_H) g_flip_h = !g_flip_h;
             if (pressed & PAD_FLIP_V) g_flip_v = !g_flip_v;
-            snprintf(note, sizeof(note), " Flipped: %s ", g_flip_h && g_flip_v ? "horizontally and vertically"
+            snprintf(note, sizeof(note), "Flipped: %s", g_flip_h && g_flip_v ? "horizontally and vertically"
                      : g_flip_h ? "horizontally" : g_flip_v ? "vertically" : "no");
-            note_until = now + 2000000;
+            note_until = now + 1500000;
         }
         if (pressed & PAD_SHOT) {                   /* the picture on screen, as a file */
             char said[1400];
@@ -1924,7 +2058,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             for (const char *c = said; *c; c++)
                 if (*c == '/' || *c == '\\')
                     name = c + 1;
-            snprintf(note, sizeof(note), " Screenshot: %.250s ", name);
+            snprintf(note, sizeof(note), "Screenshot: %.250s", name);
             note_until = now + 3000000;
         }
 
@@ -1946,10 +2080,32 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             audio_switch = menu.audio_pick;
             menu.audio_pick = -1;
         }
+        if (audio_switch >= 0) {                    /* one compact label, replaced in place */
+            char tn[140];
+            track_name(audio_switch, tn, sizeof(tn));
+            snprintf(note, sizeof(note), "Audio " OV_MDOT " %.150s", tn);
+            note_until = now + 1500000;
+        }
 
         /* OPTIONS: next subtitle track, then off. */
-        if (pressed & PAD_OPTIONS)
+        if (pressed & PAD_OPTIONS) {
             sub_sel = sub_sel + 1 < sub_total ? sub_sel + 1 : -1;
+            if (sub_sel < 0) {
+                snprintf(note, sizeof(note), "Subtitles " OV_MDOT " Off");
+            } else if (have_ext && sub_sel == 0) {
+                snprintf(note, sizeof(note), "Subtitles " OV_MDOT " Subtitle file");
+            } else {
+                int si = sub_sel - have_ext;
+                if (si >= 0 && si < n_subs) {
+                    char tn[140];
+                    track_name(sub_tracks[si], tn, sizeof(tn));
+                    snprintf(note, sizeof(note), "Subtitles " OV_MDOT " %.130s", tn);
+                } else {
+                    snprintf(note, sizeof(note), "Subtitles " OV_MDOT " Off");
+                }
+            }
+            note_until = now + 1500000;
+        }
         if (pressed & PAD_RIGHT) step += 10.0;
         if (pressed & PAD_LEFT)  step -= 10.0;
         const int louder = (pressed & PAD_UP) || (mouse & MOUSE_WHEEL_UP);
@@ -1957,8 +2113,8 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             g_volume += louder ? 5 : -5;            /* volume; above 100% boosts quiet films */
             if (g_volume > 200) g_volume = 200;
             if (g_volume < 0)   g_volume = 0;
-            snprintf(note, sizeof(note), " Volume %d%% ", g_volume);
-            note_until = now + 2000000;
+            snprintf(note, sizeof(note), "Volume %d%%", g_volume);
+            note_until = now + 1500000;
         }
         if (pressed & PAD_R1)    step += 600.0;
         if (pressed & PAD_L1)    step -= 600.0;
@@ -1986,7 +2142,6 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             pad_prev = plat_pad();
             plat_mouse(&mouse_x, &mouse_y);         /* the clicks in the menu were the menu's */
             hovering = 0;
-            bar_until = plat_time_us() + 3000000;
             scaler.clear_pending = 2;
             continue;
         }
@@ -2025,7 +2180,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
                 seeking = 1;
                 seek_goal = target;
             }
-            if (step != 0.0)
+            if (step != 0.0 || !isnan(jump_to) || from_start)
                 bar_until = now + 3000000;
             if (paused)
                 toggle_pause = 1;                   /* jumping continues playback */
@@ -2183,17 +2338,36 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         }
         pthread_mutex_unlock(&P.lock);
 
+        /* Control strip opacity: 100 ms in, 140 ms out, cubic ease-out from
+         * the current value; zero duration under reduced motion. */
+        int note_on = now < note_until && note[0] != '\0';
+        int bar_target = now < bar_until;
+        if (bar_target != ctl_target) {
+            ctl_from = ctl_alpha;
+            ctl_target = bar_target;
+            ctl_start = now;
+        }
+        int reduced = overlay_reduced_motion();
+        float cu = reduced ? 1.0f : (float)(now - ctl_start) / (ctl_target ? 100000.0f : 140000.0f);
+        if (cu < 0.0f) cu = 0.0f;
+        if (cu > 1.0f) cu = 1.0f;
+        float ce = 1.0f - (1.0f - cu) * (1.0f - cu) * (1.0f - cu);
+        ctl_alpha = ctl_target ? ctl_from + (1.0f - ctl_from) * ce : ctl_from * (1.0f - ce);
+        if (cu >= 1.0f)
+            ctl_alpha = ctl_target ? 1.0f : 0.0f;
+        int bar_on = ctl_alpha > 0.002f;
+        int bar_visible = bar_target || bar_on;
+
         /* Things drawn over the picture may reach into the black borders,
          * where no new picture would cover them: wipe when they change. */
-        int bar_on = now < bar_until, note_on = now < note_until;
-        unsigned sig = (unsigned)bar_on | (unsigned)note_on << 1 | (unsigned)show_stats << 2;
+        unsigned sig = (unsigned)bar_visible | (unsigned)note_on << 1 | (unsigned)show_stats << 2;
         for (const char *c = note_on ? note : ""; *c; c++)
             sig = sig * 31 + (unsigned char)*c;
         for (const char *c = sub_text; *c; c++)
             sig = sig * 31 + (unsigned char)*c;
         sig = sig * 31 + (unsigned)(sub_sel + 1) * 64 + (unsigned)P.aidx_want;
-        int pic_floor = bar_on ? plat_height() - overlay_height(plat_width(), plat_height()) : plat_height();
-        sig = sig * 31 + draw_pics(NULL, plat_width(), plat_height(), clock, pic_floor,
+        sig = sig * 31 + (unsigned)(ctl_alpha * 255.0f + 0.5f);
+        sig = sig * 31 + draw_pics(NULL, plat_width(), plat_height(), clock, plat_height(),
                                    scaler.aspect, scaler.src_w, scaler.src_h);
         if (sig != overlay_sig || menu_wanted) {
             overlay_sig = sig;
@@ -2214,8 +2388,8 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             clear_outside_picture(fb, W, H, 0, 0, W, H, &scaler);
             borders_dirty--;
         }
-        if (bar_on)                                 /* black under the translucent strip, outside the picture */
-            clear_outside_picture(fb, W, H, 0, H - overlay_height(W, H), W, overlay_height(W, H), &scaler);
+        if (bar_visible)                            /* black under the translucent strip, outside the picture */
+            clear_outside_picture(fb, W, H, 0, 0, W, H, &scaler);
 
         uint64_t t0 = plat_time_us();
         uint8_t *dst[4] = { (uint8_t *)(fb + (size_t)scaler.dst_y * W + scaler.dst_x), NULL, NULL, NULL };
@@ -2273,38 +2447,35 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             pad_prev = plat_pad();
             plat_mouse(&mouse_x, &mouse_y);         /* the clicks in the menu were the menu's */
             hovering = 0;
-            bar_until = plat_time_us() + 3000000;
+            bar_until = 0;
+            ctl_alpha = ctl_from = 0.0f;
+            ctl_target = 0;
             scaler.clear_pending = 2;
             overlay_sig = ~0u;
             continue;
         }
 
-        draw_pics(fb, W, H, clock, pic_floor, scaler.aspect, scaler.src_w, scaler.src_h);
-        if (show_stats)
-            osd_text(fb, W, H, W / 20, H / 20, stat_line, 0xFFFFFFFFu, 0xFF000000u);
-        if (note_on)
-            osd_text(fb, W, H, W / 20, H / 20 + (show_stats ? osd_font_height(H) + 6 : 0), note,
-                     0xFFFFFFFFu, 0xFF101428u);
+        /* Keep the subtitle region clear: the strip sits above the top edge
+         * of any text subtitle or picture subtitle visible right now. */
+        int sub_top = H;
+        if (sub_text[0]) {
+            int sb = subfont_height(W, H, sub_text);
+            int tb = H - H / 20;
+            if (tb - sb < sub_top)
+                sub_top = tb - sb;
+        }
+        int ptop = picture_top(W, H, clock, scaler.aspect, scaler.src_w, scaler.src_h);
+        if (ptop < sub_top)
+            sub_top = ptop;
+
+        draw_pics(fb, W, H, clock, H, scaler.aspect, scaler.src_w, scaler.src_h);
         double overlay_ms = 0.0;
         if (bar_on) {
-            if (!labels_valid || label_sub != sub_sel || label_audio != P.aidx_want) {
-                labels_valid = 1;
-                label_sub = sub_sel;
-                label_audio = P.aidx_want;
-                if (have_ext && sub_sel == 0)
-                    snprintf(sub_name, sizeof(sub_name), "Subtitle file");
-                else if (sub_sel >= 0) {
-                    track_name(sub_tracks[sub_sel - have_ext], sub_name, sizeof(sub_name));
-                } else {
-                    snprintf(sub_name, sizeof(sub_name), "No subtitle");
-                }
-                if (P.aidx_want >= 0)
-                    track_name(P.aidx_want, audio_name, sizeof(audio_name));
-                else
-                    snprintf(audio_name, sizeof(audio_name), "No audio");
-            }
+            char title[320];
+            video_title(resume_name, title, sizeof(title));
             uint64_t ov0 = plat_time_us();
-            draw_overlay(fb, W, H, (seeking ? seek_goal : clock) - origin, duration, sub_name, audio_name);
+            draw_overlay(fb, W, H, (seeking ? seek_goal : clock) - origin, duration, title, sub_top,
+                         (int)(ctl_alpha * 255.0f + 0.5f));
             overlay_ms = (double)(plat_time_us() - ov0) / 1000.0;
             overlay_total += overlay_ms;
             if (overlay_ms > overlay_max)
@@ -2312,8 +2483,12 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             overlay_frames++;
         }
         overlay_last = overlay_ms;
+        if (show_stats)
+            osd_text(fb, W, H, W / 20, H / 20, stat_line, 0xFFFFFFFFu, 0xFF000000u);
+        if (note_on)
+            draw_flash(fb, W, H, note);
         if (sub_text[0])
-            subfont_draw(fb, W, H, sub_text, bar_on ? H - overlay_height(W, H) : H - H / 20);
+            subfont_draw(fb, W, H, sub_text, H - H / 20);
 
         plat_flip();
         st.seconds_played = clock - origin;

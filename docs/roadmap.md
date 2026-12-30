@@ -3,7 +3,16 @@
 Cinnamonroll is developed in small, installable milestones. Each one ends
 with a `.pkg` that can be sideloaded on the PS4.
 
-## 0.2.0 — library and home screen (current)
+## 0.3.0 — design direction (current)
+
+- Implement [DESIGN.md](../DESIGN.md): semantic palette and type scale,
+  full-bleed Home hero with fades/scrims, shelves with focus rings and timed
+  cubic motion, secondary screens, offline generated art, playback strip
+  clear of subtitles, and plain-language error surfaces.
+- Host preview suite covers 24 scenarios at 720p and 1080p; on-console
+  performance and timing still need verification on real hardware.
+
+## 0.2.0 — library and home screen
 
 - Cinnamonroll design system: cards, pills, gradients, bold type.
 - Scan `/data/video`: each top-level folder is a series with recursive
@@ -63,13 +72,13 @@ with a `.pkg` that can be sideloaded on the PS4.
 - Original icon, menu mark and warm palette.
 - GitHub Actions build producing `IV0000-CINN00001_00-CINNAMONROLL0000.pkg`.
 
-## 0.3.0 — player experience
+## 0.4.0 — player experience
 
-- Re-themed overlay and pause menu.
 - Up Next countdown and automatic next episode.
 - Resume markers on episode cards.
+- Further player polish based on PS4 test feedback.
 
-## 0.4.0 — polish
+## 0.5.0 — release polish
 
 - Release checklist, install guide and known-issues list.
 - Further UI and performance tuning based on PS4 test feedback.

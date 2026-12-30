@@ -6,8 +6,12 @@
 #include "plat.h"
 #include "ui.h"
 
-#define COL_TEXT    0xFFFFFFFFu
-#define COL_BOX     0xFF2B2B30u
+#define COL_TEXT    0xFFFAF6EFu         /* Paper */
+#define COL_INK     0xFF101012u         /* Ink */
+#define COL_BOX     0xFF212124u         /* Raised */
+#define COL_EDGE    0xFF35353Au         /* quiet edge on solid ink */
+#define COL_SOFT    0xFFCBC8C4u         /* Secondary */
+#define COL_APRICOT 0xFFF2AB79u         /* Apricot */
 #define MAX_ROWS    10                  /* lines of a list that fit on the screen */
 
 /* Sizes are written for a 720-line picture and follow the real one. */
@@ -44,10 +48,10 @@ static Box open_box(const Still *still, const char *title, int rows, int width, 
 
     ui_stretch(b.fb, b.W, b.H, still->px, still->w, still->h);
     osd_fill(b.fb, b.W, b.H, b.x, b.y, b.box_w, b.h, COL_BOX);
-    ui_frame(b.fb, b.W, b.H, b.x, b.y, b.box_w, b.h, 1, COL_TEXT);
+    ui_frame(b.fb, b.W, b.H, b.x, b.y, b.box_w, b.h, 1, COL_EDGE);
     ui_text(b.fb, b.W, b.H, (b.W - ui_text_width(b.title_font, title)) / 2, b.y + scaled(44, b.R),
             b.title_font, title, COL_TEXT);
-    osd_fill(b.fb, b.W, b.H, b.x + b.pad, b.y + b.title_h - scaled(8, b.R), b.box_w - 2 * b.pad, 1, 0xFF6A6A72u);
+    osd_fill(b.fb, b.W, b.H, b.x + b.pad, b.y + b.title_h - scaled(8, b.R), b.box_w - 2 * b.pad, 1, COL_EDGE);
     return b;
 }
 
@@ -96,14 +100,14 @@ int menu_pick(const Still *still, const char *title, const char *const *items, i
                 osd_fill(b.fb, b.W, b.H, b.x + b.pad, row_y(&b, r) + 2, b.box_w - 2 * b.pad, b.row_h - 4, COL_TEXT);
             ui_fit(b.font, items[i], b.box_w - 2 * b.pad - 2 * scaled(18, b.R), shown, sizeof(shown));
             ui_text(b.fb, b.W, b.H, b.x + b.pad + scaled(18, b.R), row_base(&b, r), b.font, shown,
-                    on ? COL_BOX : COL_TEXT);
+                    on ? COL_INK : COL_TEXT);
         }
         if (count > rows) {                             /* where the window is in the list */
             int track_h = rows * b.row_h - 4, bar_w = scaled(4, b.R);
             int bar_h = track_h * rows / count, bar_y = (track_h - bar_h) * top / (count - rows);
             int bar_x = b.x + b.box_w - b.pad / 2 - bar_w / 2;
-            osd_fill(b.fb, b.W, b.H, bar_x, row_y(&b, 0) + 2, bar_w, track_h, 0xFF4A4A52u);
-            osd_fill(b.fb, b.W, b.H, bar_x, row_y(&b, 0) + 2 + bar_y, bar_w, bar_h, COL_TEXT);
+            osd_fill(b.fb, b.W, b.H, bar_x, row_y(&b, 0) + 2, bar_w, track_h, COL_EDGE);
+            osd_fill(b.fb, b.W, b.H, bar_x, row_y(&b, 0) + 2 + bar_y, bar_w, bar_h, COL_APRICOT);
         }
         plat_flip();
 
@@ -187,7 +191,7 @@ void menu_table(const Still *still, const char *title, const char *const *left,
                 text = cut;
             }
             ui_text(b.fb, b.W, b.H, b.x + b.pad + scaled(18, b.R), row_base(&b, i), b.font, left[i], COL_TEXT);
-            ui_text(b.fb, b.W, b.H, b.x + column, row_base(&b, i), b.font, text, 0xFFC8C8D0u);
+            ui_text(b.fb, b.W, b.H, b.x + column, row_base(&b, i), b.font, text, COL_SOFT);
         }
         plat_flip();
 

@@ -104,18 +104,14 @@ static void draw_line(uint32_t *fb, int W, int H, int px, const int *cps, int n,
     }
 }
 
-void subfont_draw(uint32_t *fb, int fb_w, int fb_h, const char *text, int bottom_y)
+/* Number of lines subfont_draw() lays the text out on for this picture. */
+static int layout_lines(int fb_w, int fb_h, const char *text, int *cps, int *start, int *len)
 {
-    static int cps[MAX_GLYPHS];
-    int start[MAX_LINES], len[MAX_LINES], lines = 0, n = 0;
-
-    int px = size_for(fb_w, fb_h), line_h = font_line_height(FONT_SUB, px);
-    if (!text[0])
-        return;
-
-    /* Split into lines: at '\n', and at the last space that still fits. */
+    int lines = 0, n = 0;
+    int px = size_for(fb_w, fb_h);
     int max_w = fb_w * 9 / 10;
     int line_start = 0, last_space = -1;
+
     while (lines < MAX_LINES) {
         int cp = *text ? font_next_cp(&text) : 0;
         if (cp == 0 || cp == '\n' || n >= MAX_GLYPHS - 1) {
@@ -139,9 +135,32 @@ void subfont_draw(uint32_t *fb, int fb_w, int fb_h, const char *text, int bottom
             last_space = -1;
         }
     }
+    return lines;
+}
 
+void subfont_draw(uint32_t *fb, int fb_w, int fb_h, const char *text, int bottom_y)
+{
+    static int cps[MAX_GLYPHS];
+    int start[MAX_LINES], len[MAX_LINES];
+
+    int px = size_for(fb_w, fb_h), line_h = font_line_height(FONT_SUB, px);
+    if (!text[0])
+        return;
+
+    int lines = layout_lines(fb_w, fb_h, text, cps, start, len);
     int y = bottom_y - lines * line_h;
     for (int i = 0; i < lines; i++, y += line_h)
         if (len[i] > 0)
             draw_line(fb, fb_w, fb_h, px, cps + start[i], len[i], y);
+}
+
+int subfont_height(int fb_w, int fb_h, const char *text)
+{
+    static int cps[MAX_GLYPHS];
+    int start[MAX_LINES], len[MAX_LINES];
+
+    if (!text[0])
+        return 0;
+    int px = size_for(fb_w, fb_h), line_h = font_line_height(FONT_SUB, px);
+    return layout_lines(fb_w, fb_h, text, cps, start, len) * line_h;
 }

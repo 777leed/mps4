@@ -46,19 +46,10 @@ static void prepare_folders(void)
         osd_log("cannot create " CONFIG_DIR " (%s)", strerror(errno));
 }
 
-/* Shows the log until cross or circle is pressed. */
-static void show_log_until_button(void)
+static int file_present(const char *path)
 {
-    unsigned prev = plat_pad();
-
-    osd_log("press X to go back");
-    for (;;) {
-        osd_show_log();
-        unsigned pad = plat_pad();
-        if ((pad & ~prev) & (PAD_CROSS | PAD_CIRCLE))
-            return;
-        prev = pad;
-    }
+    struct stat st;
+    return stat(path, &st) == 0;
 }
 
 static void report(int rc, const PlayerStats *stats)
@@ -105,13 +96,21 @@ int main(int argc, char **argv)
         osd_log("playing %s from %.1f s", path, start);
 
         int rc = player_run_from(path, 0, start, &stats);
+        char reason[220] = "";
+        if (rc != 0)
+            osd_last_line(reason, sizeof(reason));  /* the verified failure reason, before report() adds its line */
         report(rc, &stats);
         if (rc == 0) {
             double dur = stats.duration_seconds > 0.0 ? stats.duration_seconds : 0.0;
             double pos = stats.final_position > 0.0 ? stats.final_position : 0.0;
             history_update(path, pos, dur, stats.reached_end ? 1 : 0);
+        } else if (!file_present(path)) {
+            browser_notice("This file has moved or been removed.",
+                           "Rescan the library, or open Files to check /data/video.", 1);
         } else {
-            show_log_until_button();                /* otherwise the reason would be lost */
+            if (strcmp(reason, "playback failed") == 0)
+                reason[0] = '\0';
+            browser_notice("Couldn\xE2\x80\x99t play this file.", reason, 0);
         }
     }
 }

@@ -93,7 +93,7 @@ KEY_ROWS = [
     "456789'-._",
 ]
 
-# Fixture art palettes (top, bottom, glow one, glow two, swirled ring). One
+# Fixture art palettes (top, bottom, light, haze, sun). One
 # title uses a very bright palette to check the hero scrims against white art.
 PALETTE_CINNAMON = ((46, 27, 21), (14, 9, 7), (217, 152, 106), (242, 167, 181), (255, 242, 222))
 PALETTE_BERRY = ((74, 36, 48), (24, 16, 22), (230, 170, 185), (200, 140, 150), (245, 230, 225))
@@ -181,76 +181,28 @@ def write_png(path, w, h, rgb):
         f.write(png)
 
 
-def _lerp(a, b, t):
-    return int(a + (b - a) * t + 0.5)
-
-
-def _mix(r, g, b, col, k):
-    if k <= 0.0:
-        return r, g, b
-    if k > 1.0:
-        k = 1.0
-    return (int(r + (col[0] - r) * k), int(g + (col[1] - g) * k), int(b + (col[2] - b) * k))
-
-
 def art_rgb(w, h, palette, backdrop):
-    """Draws an original abstract Cinnamonroll-style poster or backdrop."""
-    top, bottom, g1, g2, ring = palette
-    out = bytearray(w * h * 3)
-    idx = 0
-    if backdrop:
-        cx1, cy1, rad1 = 0.74 * w, 0.42 * h, 0.55 * w
-        cx2, cy2, rad2 = 0.20 * w, 0.62 * h, 0.42 * w
-    else:
-        cx1, cy1, rad1 = 0.72 * w, 0.30 * h, 0.62 * w
-        cx2, cy2, rad2 = 0.22 * w, 0.78 * h, 0.52 * w
+    """Small landscape prints for the local-art fixtures only."""
+    rgb = bytearray()
+    top, base, light, haze, sun = palette
+    phase = top[0] * .13
+    def blend(a, b, t):
+        return tuple(round(x + (y-x)*t) for x, y in zip(a, b))
     for y in range(h):
-        fy = y / max(1, h - 1)
+        v = y / h
+        sky = blend(top, haze, min(1, v*1.65))
         for x in range(w):
-            t = fy
-            r = _lerp(top[0], bottom[0], t)
-            g = _lerp(top[1], bottom[1], t)
-            b = _lerp(top[2], bottom[2], t)
-            # wide vignette towards the corners
-            dx = (x / max(1, w - 1)) - 0.5
-            dy = fy - 0.5
-            edge = (dx * dx + dy * dy) * 0.55
-            r = int(r * (1.0 - edge))
-            g = int(g * (1.0 - edge))
-            b = int(b * (1.0 - edge))
-
-            ddx = x - cx1
-            ddy = y - cy1
-            d = math.sqrt(ddx * ddx + ddy * ddy) / rad1
-            if d < 1.0:
-                r, g, b = _mix(r, g, b, g1, (1.0 - d) * (1.0 - d) * 0.85)
-            ddx = x - cx2
-            ddy = y - cy2
-            d = math.sqrt(ddx * ddx + ddy * ddy) / rad2
-            if d < 1.0:
-                r, g, b = _mix(r, g, b, g2, (1.0 - d) * (1.0 - d) * 0.65)
-
-            if not backdrop:
-                ddx = x - w * 0.5
-                ddy = y - h * 0.50
-                d = math.sqrt(ddx * ddx + ddy * ddy)
-                band = abs(d - w * 0.28) / (w * 0.032)
-                if band < 1.0:
-                    r, g, b = _mix(r, g, b, ring, (1.0 - band) * 0.62)
-                band = abs(d - w * 0.17) / (w * 0.024)
-                if band < 1.0:
-                    r, g, b = _mix(r, g, b, ring, (1.0 - band) * 0.42)
-            else:
-                # soft diagonal light sweep
-                sweep = abs((x / max(1, w - 1)) + fy * 0.45 - 0.92) / 0.10
-                if sweep < 1.0:
-                    r, g, b = _mix(r, g, b, ring, (1.0 - sweep) * 0.06)
-
-            out[idx] = 0 if r < 0 else 255 if r > 255 else r
-            out[idx + 1] = 0 if g < 0 else 255 if g > 255 else g
-            out[idx + 2] = 0 if b < 0 else 255 if b > 255 else b
-            idx += 3
-    return bytes(out)
+            u = x / w
+            color = sky
+            if ((u - (.73 if backdrop else .55))*w)**2 + ((v-.36)*h)**2 < (.093*h)**2:
+                color = sun
+            for i in range(4):
+                ridge = .48 + .105*i + .078*math.sin(8*u+i*2+phase)
+                ridge += .02*math.sin(32*u+i) + .008*math.sin(97*u+phase)
+                if v > ridge:
+                    color = blend(light, (13, 23, 35), .34+.21*i)
+            rgb.extend(color)
+    return rgb
 
 
 def write_art(path, w, h, palette, backdrop):

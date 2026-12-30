@@ -360,14 +360,15 @@ static void draw_poster(uint32_t *fb, int W, int H, const LibItem *it,
     art_draw_generated(fb, W, H, item_key(it), it->title, it->kind, 0, x, y, w, h, radius);
 }
 
-static void draw_backdrop(uint32_t *fb, int W, int H, const LibItem *it,
+static int draw_backdrop(uint32_t *fb, int W, int H, const LibItem *it,
                           float x, float y, float w, float h, float radius)
 {
     const char *p = item_backdrop(it);
 
     if (p && art_draw_path(fb, W, H, p, x, y, w, h, radius))
-        return;
+        return 1;
     art_draw_generated(fb, W, H, item_key(it), it->title, it->kind, 1, x, y, w, h, radius);
+    return 0;
 }
 
 /* Home/detail hero: backdrop first, then poster-only over a quiet generated
@@ -404,21 +405,21 @@ static void draw_hero_fades(uint32_t *fb, int W, int H, float y)
 static void draw_ring(uint32_t *fb, int W, int H, float x, float y, float w, float h, float r)
 {
     uk_rrect_line(fb, W, H, x - 5.0f, y - 5.0f, w + 10.0f, h + 10.0f, r + 5.0f,
-                  3.0f, UK_PAPER, 255);
+                  3.0f, UK_APRICOT, 255);
     uk_rrect_line(fb, W, H, x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, r + 2.0f,
                   2.0f, UK_INK, 255);
 }
 
 static float action_width(int H, const char *label)
 {
-    float w = uk_text_w(H, UK_T_ACTION, label) + 48.0f;
+    float w = uk_text_w(H, UK_T_ACTION, label) + 64.0f;
     return w < 132.0f ? 132.0f : w;
 }
 
 static void draw_action_button(uint32_t *fb, int W, int H, float x, float y, float w, float h,
                                const char *label, int focused)
 {
-    float r = h * 0.5f;
+    float r = 12.0f;
     if (focused) {
         uk_rrect(fb, W, H, x, y, w, h, r, UK_PAPER, 255);
     } else {
@@ -427,7 +428,14 @@ static void draw_action_button(uint32_t *fb, int W, int H, float x, float y, flo
     }
     uint32_t fg = focused ? UK_INK : UK_PAPER;
     float tw = uk_text_w(H, UK_T_ACTION, label);
-    uk_text(fb, W, H, x + (w - tw) * 0.5f, y + h * 0.5f + 7.0f, UK_T_ACTION, label, fg);
+    int play = !strncmp(label, "Play", 4) || !strncmp(label, "Resume", 6);
+    float tx = x + (w - tw) * 0.5f + (play ? 10 : 0);
+    if (play)
+        for (int i = 0; i < 11; i++) {
+            float half = 7 - i * 0.6f;
+            uk_rect(fb, W, H, tx - 21 + i, y + h/2 - half, 1, half*2, fg, 255);
+        }
+    uk_text(fb, W, H, tx, y + h * 0.5f + 7.0f, UK_T_ACTION, label, fg);
 }
 
 static float chip_width(int H, const char *label)
@@ -490,21 +498,25 @@ static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
         uk_gradient_v(fb, W, H, 0, 64, DESIGN_W, 48, UK_INK, a, 0);
     }
 
-    float x = 64.0f;
-    float after = uk_text(fb, W, H, x, 44.0f, UK_T_ACTION, "cinnamonroll", UK_PAPER);
-    uk_circle(fb, W, H, after + 7.0f, 37.0f, 2.5f, UK_APRICOT, 255);
-
+    /* Three steps form the small playback mark. */
+    for (int i = 0; i < 3; ++i)
+        uk_rrect(fb, W, H, 64 + 7*i, 23 + 3*i, 5, 22 - 6*i, 2, UK_APRICOT, 255);
+    uk_text(fb, W, H, 93, 41, 21, "cinnamonroll", UK_PAPER);
     if (active_tab >= 0) {
-        x = 308.0f;
+        float width = 0, widths[4];
         for (int i = 0; i < 4; i++) {
-            float tw = uk_text_w(H, UK_T_BODY, tabs[i]);
-            if (i == active_tab) {
-                uk_text(fb, W, H, x, 44.0f, UK_T_BODY, tabs[i], UK_PAPER);
-                uk_rrect(fb, W, H, x, 54.0f, 24.0f, 3.0f, 1.5f, UK_APRICOT, 255);
-            } else {
-                uk_text(fb, W, H, x, 44.0f, UK_T_BODY, tabs[i], UK_SECONDARY);
-            }
-            x += tw + 32.0f;
+            widths[i] = uk_text_w(H, UK_T_BODY, tabs[i]) + 40;
+            width += widths[i];
+        }
+        float x = (DESIGN_W - width) * 0.5f;
+        uk_rrect(fb, W, H, x - 4, 12, width + 8, 44, 22, UK_GLASS, 190);
+        uk_rrect_line(fb, W, H, x - 4, 12, width + 8, 44, 22, 1, UK_PAPER, 28);
+        for (int i = 0; i < 4; i++) {
+            if (i == active_tab)
+                uk_rrect(fb, W, H, x, 16, widths[i], 36, 18, UK_PAPER, 42);
+            uk_text(fb, W, H, x + 20, 40, UK_T_BODY, tabs[i],
+                    i == active_tab ? UK_PAPER : UK_SECONDARY);
+            x += widths[i];
         }
 
         /* L1 / R1 hints at the right edge of the navigation line. */
@@ -873,7 +885,13 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
     (void)now_s;
     float w = 256.0f, h = 144.0f;
     float iy = y + lift;
-    draw_backdrop(fb, W, H, it, x, iy, w, h, UK_R_ART);
+    if (!draw_backdrop(fb, W, H, it, x, iy, w, h, UK_R_ART)) {
+        char line[64] = "Film";
+        if (it->kind == LIB_SHOW && c->ep >= 0 && c->ep < it->n_eps)
+            snprintf(line, sizeof(line), "Episode %d", it->eps[c->ep].episode);
+        uk_text_fit(fb, W, H, x + 18, iy + 80, 25, line, w - 36, UK_PAPER);
+        uk_rrect_line(fb, W, H, x, iy, w, h, UK_R_ART, 1, UK_PAPER, 38);
+    }
     draw_progress(fb, W, H, x + 8.0f, iy + h - 8.0f, w - 16.0f, 4.0f, c->pos, c->dur);
     if (focused)
         draw_ring(fb, W, H, x, iy, w, h, UK_R_ART);
@@ -979,7 +997,7 @@ static void home_draw(uint32_t *fb, int W, int H)
 
     float cob = hy + settle;
     uk_clip(W, H, 0, 64, DESIGN_W, 596);
-    uk_text(fb, W, H, 64, 102.0f + cob, UK_T_META, context, UK_SECONDARY);
+    uk_text(fb, W, H, 64, 102.0f + cob, UK_T_META, context, UK_APRICOT);
     uk_text_wrap(fb, W, H, 64, 158.0f + cob, UK_T_HERO, hi->title, 600.0f, 2, 50.0f, UK_PAPER);
 
     float meta_base = two_line ? 244.0f : 194.0f;
@@ -1845,7 +1863,7 @@ static void show_draw(uint32_t *fb, int W, int H)
     }
 
     float dy = tween_tick(&M.detail_copy, now);
-    uk_text(fb, W, H, 64, 102.0f + dy, UK_T_META, context, UK_SECONDARY);
+    uk_text(fb, W, H, 64, 102.0f + dy, UK_T_META, context, UK_APRICOT);
     uk_text_wrap(fb, W, H, 64, 158.0f + dy, UK_T_HERO, it->title, 600.0f, 2, 50.0f, UK_PAPER);
     uk_text_fit(fb, W, H, 64, (two_line ? 244.0f : 194.0f) + dy, UK_T_META, meta, 560.0f, UK_QUIET);
     if (!two_line && it->overview[0])

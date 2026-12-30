@@ -240,19 +240,19 @@ static uint32_t *decode_cover(const char *path, int tw, int th)
 
 /* Muted pairs (DESIGN.md section 07): plum/ink, pine/slate, clay/espresso. */
 typedef struct {
-    uint32_t top, bottom, arc;
+    uint32_t top, bottom, accent;
 } Palette;
 
 static const Palette PALETTES[] = {
     { 0xFF3A2A3Eu, 0xFF15121Au, 0xFFD3A6BDu },     /* plum / ink */
     { 0xFF213B36u, 0xFF121820u, 0xFF9CC2B2u },     /* pine / slate */
     { 0xFF4A2E22u, 0xFF17110Fu, 0xFFE8AE84u },     /* clay / espresso */
+    { 0xFF283D58u, 0xFF122035u, 0xFFAACCF0u },
+    { 0xFF493339u, 0xFF24161Fu, 0xFFF3B8AAu },
+    { 0xFF393D34u, 0xFF191E16u, 0xFFD6DBA7u },
 };
 
-static float clamp01(float v)
-{
-    return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-}
+
 
 static uint32_t mix_col(uint32_t a, uint32_t b, float t)
 {
@@ -329,7 +329,7 @@ static int card_wrap(int fpx, const char *text, int max_w, char out[][512], int 
     return n;
 }
 
-/* key picks the palette and arc placement deterministically; H scales the
+/* key picks the palette deterministically; H scales the
  * live title and label so they stay in the standard type sizes. */
 static uint32_t *generate_card(const char *key, const char *title, int kind, int backdrop,
                                int H, int tw, int th)
@@ -339,46 +339,18 @@ static uint32_t *generate_card(const char *key, const char *title, int kind, int
         return NULL;
     uint64_t kh = title_hash(key && *key ? key : (title ? title : "?"));
     const Palette *pal = &PALETTES[kh % (sizeof(PALETTES) / sizeof(PALETTES[0]))];
-    float var = (float)((kh >> 11) & 255u) / 255.0f;
-    float w = (float)tw, h = (float)th;
-
-    /* One large cropped arc on the right, like the edge of a cinnamon roll. */
-    float cx = backdrop ? w * (0.84f + 0.06f * var) : w * (0.90f + 0.10f * var);
-    float cy = backdrop ? h * (0.40f + 0.14f * var) : h * (0.28f + 0.14f * var);
-    float rad = backdrop ? h * (0.42f + 0.10f * var) : w * (0.50f + 0.10f * var);
-    float thick = backdrop ? h * (0.085f + 0.02f * var) : w * (0.12f + 0.02f * var);
-    float half_t = thick * 0.5f;
-
     for (int y = 0; y < th; y++) {
-        uint32_t *row = px + (size_t)y * tw;
-        float v = (float)y / (h > 1.0f ? h - 1.0f : 1.0f);
+        float v = (float)y / th;
+        uint32_t base = mix_col(pal->top, pal->bottom, v * 0.45f);
         for (int x = 0; x < tw; x++) {
-            float u = (float)x / (w > 1.0f ? w - 1.0f : 1.0f);
-            uint32_t col;
-            if (backdrop) {
-                /* Quiet ink on the left where the live copy sits, colour on the right. */
-                uint32_t right = mix_col(pal->top, pal->bottom, clamp01(v * 0.9f));
-                float f = u * u * 0.86f;
-                col = mix_col(0xFF101012u, right, f);
-            } else {
-                col = mix_col(pal->top, pal->bottom, clamp01(v * 0.86f + u * 0.10f));
-            }
-            float dx = (float)x + 0.5f - cx, dy = (float)y + 0.5f - cy;
-            float dist = sqrtf(dx * dx + dy * dy);
-            float band = fabsf(dist - rad);
-            float cov = half_t - band + 0.5f;
-            if (cov > 0.0f) {
-                if (cov > 1.0f)
-                    cov = 1.0f;
-                col = mix_col(col, pal->arc, cov * (backdrop ? 0.50f : 0.62f));
-            }
-            row[x] = col;
+            float u = (float)x / tw;
+            px[(size_t)y * tw + x] = backdrop ? mix_col(UK_INK, base, u) : base;
         }
     }
 
     if (!backdrop) {
         /* Generated covers carry the title and kind, set live at standard sizes. */
-        int pad = uk_px(H, 10.0f);
+        int pad = uk_px(H, 14.0f);
         if (pad < 4)
             pad = 4;
         int max_w = tw - 2 * pad;
@@ -387,10 +359,13 @@ static uint32_t *generate_card(const char *key, const char *title, int kind, int
         int step = uk_px(H, UK_L_META);
         char lines[3][512];
         int n = card_wrap(tpx, title && *title ? title : "Untitled", max_w, lines, 3);
-        int label_base = pad + lpx;
-        uint32_t label_col = mix_col(pal->arc, UK_PAPER, 0.55f);
+        int label_base = pad + lpx + uk_px(H, 9);
+        uint32_t label_col = mix_col(pal->accent, UK_PAPER, 0.55f);
         ui_text(px, tw, th, pad, label_base, lpx, kind == 0 ? "Series" : "Film", label_col);
-        int last_base = th - pad;
+        int last_base = th - pad - uk_px(H, 8);
+        for (int j = 0; j < uk_px(H, 2) && pad + j < th; j++)
+            for (int i = pad; i < pad + uk_px(H, 28) && i < tw; i++)
+                px[(size_t)(pad+j)*tw+i] = pal->accent;
         int first_base = last_base - (n > 0 ? n - 1 : 0) * step;
         for (int i = 0; i < n; i++)
             ui_text(px, tw, th, pad, first_base + i * step, tpx, lines[i], UK_PAPER);

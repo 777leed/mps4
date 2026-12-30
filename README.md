@@ -13,10 +13,10 @@ running GoldHEN. It is built as a native homebrew `.pkg` with the OpenOrbis
 toolchain and FFmpeg, and is based on the playback engine of
 [Orbis Mozi](https://github.com/goph-R/OrbisMozi).
 
-> **Status: 0.1.3 — smoother overlay.** The local folder browser and the full
-> playback engine are in place. Showing and hiding the timeline no longer
-> clears the whole screen or redraws as much per frame, and timing diagnostics
-> report scale and overlay cost. The Crunchyroll-style home screen, show pages,
+> **Status: 0.1.4 — cached framebuffer.** The local folder browser and the full
+> playback engine are in place. The player now draws into cached memory instead
+> of reading back slowly from PS4 video memory, which removes the ~60 ms
+> timeline-overlay stall. The Crunchyroll-style home screen, show pages,
 > Continue Watching and re-themed player overlay are the next milestones.
 
 ## What works now
@@ -103,7 +103,8 @@ For a local build and for the PC test harness, see
 
 ## Roadmap
 
-- **0.1.3 (this build):** lighter timeline overlay, frame-drop diagnostics.
+- **0.1.4 (this build):** cached framebuffer, smooth timeline overlay.
+- **0.1.3:** lighter timeline overlay, frame-drop diagnostics.
 - **0.1.2:** AV1 via dav1d, clean decoder-failure handling.
 - **0.1.1:** MP4/seek fixes, input and decoder diagnostics.
 - **0.1.0:** foundation, local browser, build pipeline.

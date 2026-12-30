@@ -3,7 +3,14 @@
 Cinnamonroll is developed in small, installable milestones. Each one ends
 with a `.pkg` that can be sideloaded on the PS4.
 
-## 0.1.3 — smoother timeline overlay (current)
+## 0.1.4 — cached framebuffer (current)
+
+- Draw into a cached CPU framebuffer and copy it to the PS4 video buffer on
+  flip. Reading back from video memory made overlay blending cost ~60 ms per
+  frame; cached blending removes that stall.
+- Keeps the 0.1.3 lighter overlay and timing diagnostics.
+
+## 0.1.3 — smoother timeline overlay
 
 - Showing the timeline no longer clears both full 1080p framebuffers; only
   black borders that could hold old overlay pixels are wiped.

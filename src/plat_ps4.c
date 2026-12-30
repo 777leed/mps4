@@ -1,6 +1,7 @@
 /* PS4 back end: sceVideoOut frame buffers, sceAudioOut, the controller and
  * the system's on-screen keyboard. */
 #include <stddef.h>
+#include <stdlib.h>
 #include <wchar.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -27,6 +28,7 @@ static int               g_video, g_audio = -1, g_pad = -1, g_user;
 static int               g_w, g_h;
 static OrbisKernelEqueue g_flip_queue;
 static void             *g_buffers[NUM_BUFFERS];
+static void             *g_stage;           /* cached frame drawn by the CPU, copied on flip */
 static int               g_back;            /* index of the buffer being drawn */
 static int64_t           g_flip_id;
 
@@ -96,6 +98,8 @@ static int set_mode(int w, int h)
     g_h = h;
     g_back = 0;
     memset(g_buffers[0], 0, VIDEO_MEM);
+    if (g_stage)
+        memset(g_stage, 0, (size_t)w * h * 4);
     return 0;
 }
 
@@ -128,6 +132,15 @@ int plat_init(void)
     for (int i = 0; i < NUM_BUFFERS; i++)
         g_buffers[i] = (char *)mem + (size_t)i * BUFFER_STRIDE;
     memset(mem, 0, VIDEO_MEM);
+
+    /* Drawing happens in ordinary cached memory: reading pixels back from the
+     * video buffers is very slow, which made blending the translucent overlay
+     * gradient take ~60 ms a frame. The finished picture is copied to the
+     * video buffer once per flip. */
+    g_stage = malloc((size_t)1920 * 1080 * 4);
+    if (!g_stage)
+        return -1;
+    memset(g_stage, 0, (size_t)1920 * 1080 * 4);
 
     /* 720p buffers mean less work per frame; the console scales to the TV.
      * Fall back to 1080p (known to work) if they are refused. */
@@ -197,13 +210,14 @@ unsigned plat_mouse(int *x, int *y)
 
 uint32_t *plat_backbuffer(void)
 {
-    return (uint32_t *)g_buffers[g_back];
+    return (uint32_t *)g_stage;
 }
 
 void plat_flip(void)
 {
     int64_t id = ++g_flip_id;
 
+    memcpy(g_buffers[g_back], g_stage, (size_t)g_w * g_h * 4);
     sceVideoOutSubmitFlip(g_video, g_back, ORBIS_VIDEO_OUT_FLIP_VSYNC, id);
     for (;;) {
         OrbisVideoOutFlipStatus status;

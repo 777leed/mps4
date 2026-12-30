@@ -2,6 +2,14 @@
 
 All notable changes to Cinnamonroll are listed here.
 
+## 0.1.4 — cached framebuffer
+
+- Draw video, subtitles, menus and the timeline overlay into a cached CPU
+  framebuffer, then copy the finished frame to the video buffer once per flip.
+- Reading pixels back from the PS4 video buffers was extremely slow; the
+  timeline overlay took ~60 ms per frame. Blending now happens in cached memory.
+- Diagnostics from 0.1.3 reported overlay and scale timings to find this.
+
 ## 0.1.3 — smoother timeline overlay
 
 - Stopped clearing the whole screen when the timeline appears or disappears;

@@ -354,19 +354,19 @@ static uint32_t *generate_card(const char *key, const char *title, int kind, int
         if (pad < 4)
             pad = 4;
         int max_w = tw - 2 * pad;
-        int tpx = uk_font(H, UK_T_BODY);
+        int tpx = uk_font(H, 22);
         int lpx = uk_font(H, UK_T_META);
-        int step = uk_px(H, UK_L_META);
+        int step = uk_px(H, 26);
         char lines[3][512];
         int n = card_wrap(tpx, title && *title ? title : "Untitled", max_w, lines, 3);
-        int label_base = pad + lpx + uk_px(H, 9);
+        int label_base = th - pad - uk_px(H, 6);
         uint32_t label_col = mix_col(pal->accent, UK_PAPER, 0.55f);
         ui_text(px, tw, th, pad, label_base, lpx, kind == 0 ? "Series" : "Film", label_col);
-        int last_base = th - pad - uk_px(H, 8);
+        
         for (int j = 0; j < uk_px(H, 2) && pad + j < th; j++)
-            for (int i = pad; i < pad + uk_px(H, 28) && i < tw; i++)
+            for (int i = pad; i < tw - pad && i < tw; i++)
                 px[(size_t)(pad+j)*tw+i] = pal->accent;
-        int first_base = last_base - (n > 0 ? n - 1 : 0) * step;
+        int first_base = pad + tpx + uk_px(H, 14);
         for (int i = 0; i < n; i++)
             ui_text(px, tw, th, pad, first_base + i * step, tpx, lines[i], UK_PAPER);
     }

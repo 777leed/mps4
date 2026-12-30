@@ -43,14 +43,14 @@
 #define UK_R_PILL      24.0f
 
 /* Standard type sizes (design pixels). */
-#define UK_T_HERO      46.0f
+#define UK_T_HERO      56.0f
 #define UK_T_PAGE      32.0f
 #define UK_T_HEADING   24.0f
 #define UK_T_ACTION    20.0f
 #define UK_T_BODY      18.0f
 #define UK_T_META      16.0f
 
-#define UK_L_HERO      50.0f
+#define UK_L_HERO      56.0f
 #define UK_L_PAGE      40.0f
 #define UK_L_HEADING   30.0f
 #define UK_L_ACTION    26.0f

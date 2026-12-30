@@ -501,11 +501,11 @@ static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
     /* Three steps form the small playback mark. */
     for (int i = 0; i < 3; ++i)
         uk_rrect(fb, W, H, 64 + 7*i, 23 + 3*i, 5, 22 - 6*i, 2, UK_APRICOT, 255);
-    uk_text(fb, W, H, 93, 41, 21, "cinnamonroll", UK_PAPER);
+    uk_text(fb, W, H, 93, 42, 24, "cinnamonroll", UK_PAPER);
     if (active_tab >= 0) {
         float width = 0, widths[4];
         for (int i = 0; i < 4; i++) {
-            widths[i] = uk_text_w(H, UK_T_BODY, tabs[i]) + 40;
+            widths[i] = uk_text_w(H, 21, tabs[i]) + 48;
             width += widths[i];
         }
         float x = (DESIGN_W - width) * 0.5f;
@@ -513,8 +513,8 @@ static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
         uk_rrect_line(fb, W, H, x - 4, 12, width + 8, 44, 22, 1, UK_PAPER, 28);
         for (int i = 0; i < 4; i++) {
             if (i == active_tab)
-                uk_rrect(fb, W, H, x, 16, widths[i], 36, 18, UK_PAPER, 42);
-            uk_text(fb, W, H, x + 20, 40, UK_T_BODY, tabs[i],
+                uk_rrect(fb, W, H, x, 16, widths[i], 36, 18, UK_PAPER, 63);
+            uk_text(fb, W, H, x + 24, 41, 21, tabs[i],
                     i == active_tab ? UK_PAPER : UK_SECONDARY);
             x += widths[i];
         }
@@ -749,7 +749,7 @@ static float home_shelf_step(int type)
 {
     if (type == HERO_TYPE)
         return 0.0f;
-    return type == CONT_TYPE ? 248.0f : 296.0f;
+    return type == CONT_TYPE ? 304.0f : 296.0f;
 }
 
 static int item_season_count_locked(const LibItem *it)
@@ -766,11 +766,12 @@ static int item_season_count_locked(const LibItem *it)
 
 /* Horizontal target: only move when the selection needs room. The viewport
  * accounts for the ring on the right and the focus margin on the left. */
+#define CONT_WIDTH 370.0f
 static float home_row_target(int type, int sel, int count, float cur)
 {
     if (count <= 0)
         return 0.0f;
-    float cw = type == CONT_TYPE ? 256.0f : 144.0f;
+    float cw = type == CONT_TYPE ? CONT_WIDTH : 144.0f;
     float pitch = cw + 16.0f;
     float total = count * cw + (count - 1) * 16.0f;
     float avail = 1147.0f;
@@ -883,18 +884,16 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
                                float x, float y, float lift, int focused, double now_s)
 {
     (void)now_s;
-    float w = 256.0f, h = 144.0f;
-    float iy = y + lift;
-    if (!draw_backdrop(fb, W, H, it, x, iy, w, h, UK_R_ART)) {
-        char line[64] = "Film";
-        if (it->kind == LIB_SHOW && c->ep >= 0 && c->ep < it->n_eps)
-            snprintf(line, sizeof(line), "Episode %d", it->eps[c->ep].episode);
-        uk_text_fit(fb, W, H, x + 18, iy + 80, 25, line, w - 36, UK_PAPER);
-        uk_rrect_line(fb, W, H, x, iy, w, h, UK_R_ART, 1, UK_PAPER, 38);
+    float w = CONT_WIDTH, h = 208.0f, iy = y + lift;
+    int image = draw_backdrop(fb, W, H, it, x, iy, w, h, UK_R_ART);
+    if (image) {
+        uk_gradient_v(fb, W, H, x, iy + 34, w, h - 34 - UK_R_ART, UK_INK, 0, 244);
+        uk_rect(fb, W, H, x, iy + h - UK_R_ART, w, UK_R_ART, UK_INK, 244);
+    } else {
+        uk_rrect_line(fb, W, H, x, iy, w, h, UK_R_ART, 1, UK_PAPER, 44);
+        uk_text(fb, W, H, x + 20, iy + 36, UK_T_META,
+                it->kind == LIB_SHOW ? "Series" : "Film", UK_APRICOT);
     }
-    draw_progress(fb, W, H, x + 8.0f, iy + h - 8.0f, w - 16.0f, 4.0f, c->pos, c->dur);
-    if (focused)
-        draw_ring(fb, W, H, x, iy, w, h, UK_R_ART);
 
     char title[240], sub[96], tm[32];
     snprintf(title, sizeof(title), "%s", it->title);
@@ -905,8 +904,11 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
     } else {
         snprintf(sub, sizeof(sub), "%s watched", tm);
     }
-    uk_text_fit(fb, W, H, x, iy + 172.0f, UK_T_BODY, title, w, UK_PAPER);
-    uk_text_fit(fb, W, H, x, iy + 196.0f, UK_T_META, sub, w, UK_QUIET);
+    uk_text_fit(fb, W, H, x + 20, iy + 139, 25, title, w - 40, UK_PAPER);
+    uk_text_fit(fb, W, H, x + 20, iy + 168, 18, sub, w - 40, UK_SECONDARY);
+    draw_progress(fb, W, H, x + 20, iy + 186, w - 40, 4, c->pos, c->dur);
+    if (focused)
+        draw_ring(fb, W, H, x, iy, w, h, UK_R_ART);
 }
 
 static void draw_poster_card_home(uint32_t *fb, int W, int H, const LibItem *it,
@@ -997,16 +999,16 @@ static void home_draw(uint32_t *fb, int W, int H)
 
     float cob = hy + settle;
     uk_clip(W, H, 0, 64, DESIGN_W, 596);
-    uk_text(fb, W, H, 64, 102.0f + cob, UK_T_META, context, UK_APRICOT);
-    uk_text_wrap(fb, W, H, 64, 158.0f + cob, UK_T_HERO, hi->title, 600.0f, 2, 50.0f, UK_PAPER);
+    uk_text(fb, W, H, 64, 102.0f + cob, 18, context, UK_APRICOT);
+    uk_text_wrap(fb, W, H, 64, 165.0f + cob, UK_T_HERO, hi->title, 600.0f, 2, 56.0f, UK_PAPER);
 
-    float meta_base = two_line ? 244.0f : 194.0f;
+    float meta_base = two_line ? 254.0f : 198.0f;
     if (meta[0])
-        uk_text_fit(fb, W, H, 64, meta_base + cob, UK_T_META, meta, 560.0f, UK_QUIET);
+        uk_text_fit(fb, W, H, 64, meta_base + cob, 18, meta, 560.0f, UK_SECONDARY);
 
     const char *overview = hero_overview_text(hi);
     if (!two_line && overview)
-        uk_text_wrap(fb, W, H, 64, 224.0f + cob, UK_T_BODY, overview, 560.0f, 2, 24.0f, UK_SECONDARY);
+        uk_text_wrap(fb, W, H, 64, 228.0f + cob, UK_T_BODY, overview, 560.0f, 2, 24.0f, UK_SECONDARY);
 
     float aw1 = action_width(H, primary), aw2 = action_width(H, "Details");
     float ay = 276.0f + cob;
@@ -1023,11 +1025,11 @@ static void home_draw(uint32_t *fb, int W, int H)
         int focused_row = B.home_row == r;
         float heading = head[type] - scroll;
         float art_y = heading + 24.0f;
-        if (art_y > 664.0f || heading < 20.0f)
+        if (art_y > 664.0f || heading + 268.0f < 64.0f)
             continue;
 
-        uk_clip(W, H, 56, 64, 1164, 592);
-        uk_text(fb, W, H, 64, heading, UK_T_HEADING,
+        uk_clip(W, H, 56, 64, 1168, 592);
+        uk_text(fb, W, H, 64, heading, 29.0f,
                 type == CONT_TYPE ? "Continue Watching" : type == SHOWS_TYPE ? "Shows" : "Movies",
                 UK_PAPER);
 
@@ -1044,8 +1046,8 @@ static void home_draw(uint32_t *fb, int W, int H)
                     int is_sel = focused_row && i == B.home_sel[type];
                     if ((pass == 0) == is_sel)
                         continue;
-                    float x = 64.0f + i * 272.0f - off;
-                    if (x > 1224.0f || x + 256.0f < 48.0f)
+                    float x = 64.0f + i * (CONT_WIDTH + 16.0f) - off;
+                    if (x > 1224.0f || x + CONT_WIDTH < 48.0f)
                         continue;
                     int fi = cont[i].item;
                     if (fi < 0 || fi >= lib->count)
@@ -1863,11 +1865,11 @@ static void show_draw(uint32_t *fb, int W, int H)
     }
 
     float dy = tween_tick(&M.detail_copy, now);
-    uk_text(fb, W, H, 64, 102.0f + dy, UK_T_META, context, UK_APRICOT);
-    uk_text_wrap(fb, W, H, 64, 158.0f + dy, UK_T_HERO, it->title, 600.0f, 2, 50.0f, UK_PAPER);
-    uk_text_fit(fb, W, H, 64, (two_line ? 244.0f : 194.0f) + dy, UK_T_META, meta, 560.0f, UK_QUIET);
+    uk_text(fb, W, H, 64, 102.0f + dy, 18, context, UK_APRICOT);
+    uk_text_wrap(fb, W, H, 64, 165.0f + dy, UK_T_HERO, it->title, 600.0f, 2, 56.0f, UK_PAPER);
+    uk_text_fit(fb, W, H, 64, (two_line ? 254.0f : 198.0f) + dy, 18, meta, 560.0f, UK_SECONDARY);
     if (!two_line && it->overview[0])
-        uk_text_wrap(fb, W, H, 64, 224.0f + dy, UK_T_BODY, it->overview, 560.0f, 2, 24.0f,
+        uk_text_wrap(fb, W, H, 64, 228.0f + dy, UK_T_BODY, it->overview, 560.0f, 2, 24.0f,
                      UK_SECONDARY);
 
     int nbtn = has_resume ? 2 : 1;
@@ -2142,7 +2144,7 @@ static void movie_draw(uint32_t *fb, int W, int H)
 
     int two_line = uk_text_w(H, UK_T_HERO, it->title) > 600.0f;
     uk_text(fb, W, H, 64, 102.0f + dy, UK_T_META, "Film", UK_SECONDARY);
-    uk_text_wrap(fb, W, H, 64, 158.0f + dy, UK_T_HERO, it->title, 600.0f, 2, 50.0f, UK_PAPER);
+    uk_text_wrap(fb, W, H, 64, 165.0f + dy, UK_T_HERO, it->title, 600.0f, 2, 56.0f, UK_PAPER);
 
     char meta[160], primary[80];
     meta[0] = '\0';
@@ -2159,7 +2161,7 @@ static void movie_draw(uint32_t *fb, int W, int H)
         else
             snprintf(meta, sizeof(meta), "%s", dm);
     }
-    uk_text_fit(fb, W, H, 64, (two_line ? 244.0f : 194.0f) + dy, UK_T_META, meta, 560.0f, UK_QUIET);
+    uk_text_fit(fb, W, H, 64, (two_line ? 254.0f : 198.0f) + dy, 18, meta, 560.0f, UK_SECONDARY);
 
     if (in_progress) {
         char tm[32];

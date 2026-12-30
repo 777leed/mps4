@@ -1,8 +1,8 @@
-## Experimental read-only NTFS USB • 0.3.3
+## Experimental read-only NTFS USB • 0.3.4
 
 Connect the SSD, open **Settings → Files**, then press **Triangle**. Cross plays a video, Square scans again, Circle returns to local files. Keep the drive connected until playback stops. Resume history stays on the console. No formatting, filesystem mount, recovery, or drive writes.
 
-This branch probes accessible /dev/da1 through /dev/da7 and their first eight x/s partition nodes for the first supported NTFS volume (whole disk, primary MBR or GPT, 512-byte logical sectors). Firmware permissions or an incompatible USB enclosure can prevent detection. There is no privilege escalation. The scan is synchronous and may pause the UI. It reads at most 262144 MFT records and shows at most 4096 videos as a flat list, including files in hidden folders or the recycle bin. Duplicate names may look alike. Use trusted, cleanly ejected drives only.
+This branch lists visible external da devices and p/x/s partitions in /dev, then tries da1 through da7 and their first eight p/x/s partitions directly for the first supported NTFS volume (whole disk, primary MBR or GPT, 512-byte logical sectors). On failure, the screen reports visible USB nodes or the directory error. See /data/cinnamonroll/log.txt for per-device diagnostics. Firmware permissions or an incompatible USB enclosure can prevent detection. There is no privilege escalation. The scan is synchronous and may pause the UI. It reads at most 262144 MFT records and shows at most 4096 videos as a flat list, including files in hidden folders or the recycle bin. Duplicate names may look alike. Use trusted, cleanly ejected drives only.
 
 Ordinary uncompressed files only. Sparse, encrypted, multi-attribute, heavily fragmented or very long names may be missing. Embedded tracks use the normal player. No external subtitles, automatic Home import or artwork scanning on NTFS yet. The image test checks byte reads and seeks, not hardware access or video decoding. Test on console before relying on this build.
 

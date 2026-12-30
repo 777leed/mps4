@@ -42,6 +42,14 @@ jobs:
           $(command -v ntfscp || echo /usr/sbin/ntfscp) -f "$CINNAMONROLL_NTFS_IMAGE" /tmp/video /sample.mkv
           sha256sum "$CINNAMONROLL_NTFS_IMAGE" > /tmp/before
           /tmp/check-ntfs
+          mkdir "$RUNNER_TEMP/mock-dev"
+          touch "$RUNNER_TEMP/mock-dev/da1" "$RUNNER_TEMP/mock-dev/da1p1"
+          ln "$CINNAMONROLL_NTFS_IMAGE" "$RUNNER_TEMP/mock-dev/da1p2"
+          unset CINNAMONROLL_NTFS_IMAGE
+          export CINNAMONROLL_NTFS_DEV="$RUNNER_TEMP/mock-dev"
+          /tmp/check-ntfs
+          mv "$RUNNER_TEMP/mock-dev/da1p2" "$RUNNER_TEMP/mock-dev/da1p12"
+          /tmp/check-ntfs
           sha256sum -c /tmp/before
 
       - name: Restore toolchain and FFmpeg

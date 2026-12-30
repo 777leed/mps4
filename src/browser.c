@@ -2581,8 +2581,8 @@ static void files_draw(uint32_t *fb, int W, int H)
 
     if (g_files_error[0]) {
         uk_text(fb, W, H, 64, 260, UK_T_HEADING, "This folder cannot be opened.", UK_ERROR);
-        uk_text_wrap(fb, W, H, 64, 296, UK_T_BODY, g_files_error, 1100, 2, 24, UK_SECONDARY);
-        uk_text(fb, W, H, 64, 358, UK_T_META, "Press Circle to go back, or Square to try again.", UK_QUIET);
+        uk_text_wrap(fb, W, H, 64, 296, UK_T_BODY, g_files_error, 1100, 4, 24, UK_SECONDARY);
+        uk_text(fb, W, H, 64, 406, UK_T_META, "Press Circle to go back, or Square to try again.", UK_QUIET);
         return;
     }
     if (B.files_count == 0) {

@@ -4,6 +4,7 @@
 #include "ntfs_ro.h"
 #include <fcntl.h>
 #include <errno.h>
+#include <dirent.h>
 #ifndef PLAT_NULL_CONSOLE
 #include "osd.h"
 #define TRACE(...) osd_log(__VA_ARGS__)
@@ -198,28 +199,82 @@ static void release(void *handle)
     Disk *s=handle;
     if (s) { if (s->fd>=0) close(s->fd); free(s); }
 }
+/* Only accept whole external da disks and decimal partition names.
+ * Exclude da0 (internal), aliases, and unrelated device classes. */
+static int usb_node(const char *name)
+{
+    if (strncmp(name,"da",2) || name[2]<'1' || name[2]>'9') return 0;
+    const char *p=name+3;
+    while (*p>='0' && *p<='9') p++;
+    if (!*p) return 1;
+    if (*p!='p' && *p!='s' && *p!='x') return 0;
+    p++;
+    if (!*p) return 0;
+    while (*p>='0' && *p<='9') p++;
+    return !*p;
+}
+
 static Disk *connect_disk(Q serial,char *err,size_t cap)
 {
     Disk *s=calloc(1,sizeof(*s));
     if (!s) { snprintf(err,cap,"USB reader allocation failed."); return NULL; }
     s->buf=(U *)(((uintptr_t)s->storage+4095)&~(uintptr_t)4095);
     int best=-1;
-    snprintf(err,cap,"N0: No USB disk visible to the app.");
+    char names[128][24], summary[88]="", path[512];
+    int count=0, entries=0;
+    const char *root="/dev", *image=NULL;
 #ifdef PLAT_NULL_CONSOLE
-    const char *path=getenv("CINNAMONROLL_NTFS_IMAGE");
-    for (int i=0;path && i<1;i++) {
-#else
-    /* da0 is internal. Try removable drives first, then partition nodes. */
-    for (int i=0;i<7*17;i++) {
-        char path[32];
-        int disk=1+i%7, part=i/7;
-        if (!part) snprintf(path,sizeof(path),"/dev/da%d",disk);
-        else snprintf(path,sizeof(path),"/dev/da%d%c%d",disk,part<=8?'x':'s',1+(part-1)%8);
+    image=getenv("CINNAMONROLL_NTFS_IMAGE");
+    root=getenv("CINNAMONROLL_NTFS_DEV");
+    if (image) root=NULL;
 #endif
+    if (root) {
+        DIR *dir=opendir(root);
+        if (!dir) {
+            snprintf(summary,sizeof(summary),"/dev unavailable (errno %d)",errno);
+        } else {
+            for (struct dirent *e; (e=readdir(dir))!=NULL;) {
+                const char *name=e->d_name;
+                if (name[0]=='.') continue;
+                entries++;
+                if (!usb_node(name) || strlen(name)>=sizeof(names[0])) continue;
+                TRACE("NTFS visible: %s",name);
+                if (count<128) strcpy(names[count++],name);
+            }
+            closedir(dir);
+            snprintf(summary,sizeof(summary),"/dev %d entries. USB:",entries);
+            if (!count) strcat(summary," none");
+            for (int j=0;j<count;j++) {
+                if (strlen(summary)+strlen(names[j])+5>=sizeof(summary)) {
+                    strcat(summary," ...");
+                    break;
+                }
+                strcat(summary," ");
+                strcat(summary,names[j]);
+            }
+        }
+        TRACE("NTFS %s",summary);
+    }
+    snprintf(err,cap,"N0: No USB path opened.");
+    /* Enumerate first. Keep direct probes for systems without directory listing. */
+    int attempts=image ? 1 : root ? count+7*25 : 0;
+    for (int i=0;i<attempts;i++) {
+        if (image) snprintf(path,sizeof(path),"%s",image);
+        else if (i<count) snprintf(path,sizeof(path),"%s/%s",root,names[i]);
+        else {
+            int disk=1+(i-count)%7, part=(i-count)/7;
+            char name[24];
+            if (!part) snprintf(name,sizeof(name),"da%d",disk);
+            else snprintf(name,sizeof(name),"da%d%c%d",disk,"pxs"[(part-1)/8],1+(part-1)%8);
+            int seen=0;
+            for (int j=0;j<count;j++) if (!strcmp(names[j],name)) seen=1;
+            if (seen) continue;
+            snprintf(path,sizeof(path),"%s/%s",root,name);
+        }
         s->fd=open(path,O_RDONLY);
         if (s->fd<0) {
             int code=errno;
-            if (code!=ENOENT) {
+            if (code!=ENOENT || i<count) {
                 TRACE("NTFS %s open errno=%d",path,code);
                 if (best<0) {
                     best=0;
@@ -231,7 +286,7 @@ static Disk *connect_disk(Q serial,char *err,size_t cap)
         s->stage=1;
         s->io_error=0;
         s->alignment=512;
-        if (probe(s,serial)) return s;
+        if (probe(s,serial)) { TRACE("NTFS selected %s",path); return s; }
         if (s->stage==1) {
             s->alignment=4096;
             if (probe(s,serial)) return s;
@@ -246,6 +301,8 @@ static Disk *connect_disk(Q serial,char *err,size_t cap)
         }
         close(s->fd);
     }
+    size_t used=cap ? strlen(err) : 0;
+    if (summary[0] && used<cap) snprintf(err+used,cap-used," %s",summary);
     free(s);
     return NULL;
 }

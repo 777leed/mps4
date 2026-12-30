@@ -16,6 +16,9 @@ typedef struct {
     double avg_overlay_ms;      /* timeline overlay drawing, while visible */
     double max_overlay_ms;      /* worst timeline overlay frame            */
     double max_abs_av_diff_ms;  /* worst video-vs-audio offset when shown  */
+    double duration_seconds;    /* length of the video, 0 if unknown       */
+    double final_position;      /* where playback stopped, in seconds      */
+    int    reached_end;         /* played to the end or past the credits   */
 } PlayerStats;
 
 /* Files that the system cannot open by their path, such as those on a
@@ -62,5 +65,11 @@ const PlayerFiles *player_files(void);
  * has to make room (see plat_leave), or max_seconds have passed (if > 0).
  * Returns 0 on success, negative if the file could not be played. */
 int player_run(const char *path, double max_seconds, PlayerStats *stats);
+
+/* Same as player_run(), but starts at start_seconds when it is 0 or more,
+ * instead of using the engine's own last-position file. A negative value
+ * keeps the original behaviour. The app uses this to resume each episode
+ * from its own library history. */
+int player_run_from(const char *path, double max_seconds, double start_seconds, PlayerStats *stats);
 
 #endif

@@ -1,4 +1,5 @@
-/* Start-up and the main loop: pick a video in /data/video, play it, repeat. */
+/* Start-up and the main loop: pick something in the library, play it, update
+ * watch history, and go back to the same page. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,6 +8,7 @@
 
 #include "browser.h"
 #include "console.h"
+#include "history.h"
 #include "osd.h"
 #include "plat.h"
 #include "player.h"
@@ -72,6 +74,7 @@ static void report(int rc, const PlayerStats *stats)
 int main(int argc, char **argv)
 {
     char path[1500] = "";
+    double start = 0.0;
     PlayerStats stats;
 
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -98,12 +101,17 @@ int main(int argc, char **argv)
     }
 
     for (;;) {
-        browser_pick(path, sizeof(path));
-        osd_log("playing %s", path);
+        browser_pick(path, sizeof(path), &start);
+        osd_log("playing %s from %.1f s", path, start);
 
-        int rc = player_run(path, 0, &stats);
+        int rc = player_run_from(path, 0, start, &stats);
         report(rc, &stats);
-        if (rc != 0)
+        if (rc == 0) {
+            double dur = stats.duration_seconds > 0.0 ? stats.duration_seconds : 0.0;
+            double pos = stats.final_position > 0.0 ? stats.final_position : 0.0;
+            history_update(path, pos, dur, stats.reached_end ? 1 : 0);
+        } else {
             show_log_until_button();                /* otherwise the reason would be lost */
+        }
     }
 }

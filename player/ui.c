@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,8 +16,23 @@ int ui_picture_ref(int W, int H)
 }
 
 static int g_follow_screen;
+static int g_clip_x0 = INT_MIN, g_clip_y0 = INT_MIN, g_clip_x1 = INT_MAX, g_clip_y1 = INT_MAX;
 
 void ui_follow_screen(int on) { g_follow_screen = on; }
+
+void ui_set_clip(int x, int y, int w, int h)
+{
+    g_clip_x0 = x;
+    g_clip_y0 = y;
+    g_clip_x1 = w > 0 ? x + w : x;
+    g_clip_y1 = h > 0 ? y + h : y;
+}
+
+void ui_clear_clip(void)
+{
+    g_clip_x0 = g_clip_y0 = INT_MIN;
+    g_clip_x1 = g_clip_y1 = INT_MAX;
+}
 
 int ui_ref(int W, int H)
 {
@@ -47,11 +63,11 @@ int ui_text(uint32_t *fb, int W, int H, int x, int baseline, int px, const char 
         int x0 = x + g->xoff, y0 = baseline + g->yoff;
         for (int row = 0; row < g->h; row++) {
             int py = y0 + row;
-            if (py < 0 || py >= H)
+            if (py < 0 || py >= H || py < g_clip_y0 || py >= g_clip_y1)
                 continue;
             for (int col = 0; col < g->w; col++) {
                 int qx = x0 + col, a = g->cov[row * g->w + col];
-                if (!a || qx < 0 || qx >= W)
+                if (!a || qx < 0 || qx >= W || qx < g_clip_x0 || qx >= g_clip_x1)
                     continue;
                 uint32_t *d = &fb[(size_t)py * W + qx];
                 int r = (*d >> 16) & 255, gr = (*d >> 8) & 255, b = *d & 255;

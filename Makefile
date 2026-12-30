@@ -8,8 +8,8 @@
 # See README.md and docs/building.md for how to set up the toolchain and FFmpeg.
 
 TITLE       := Cinnamonroll
-VERSION     := 0.14
-APP_VERSION := 0.1.4
+VERSION     := 0.20
+APP_VERSION := 0.2.0
 TITLE_ID    := CINN00001
 CONTENT_ID  := IV0000-$(TITLE_ID)_00-CINNAMONROLL0000
 
@@ -31,7 +31,7 @@ SSL11       ?= $(PS4TC)/libssl11/usr/lib/x86_64-linux-gnu
 PKGTOOL     := DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 LD_LIBRARY_PATH=$(SSL11) $(TOOLS)/PkgTool.Core
 
 FFLIBS      := -lavformat -lavcodec -lswscale -lswresample -lavutil
-LIBS        := $(FFLIBS) -ldav1d -lm -lc -lkernel -lSceVideoOut -lSceAudioOut -lSceUserService -lScePad -lSceNet -lSceImeDialog -lSceSysmodule
+LIBS        := $(FFLIBS) -ldav1d -lm -lc -lkernel -lSceVideoOut -lSceAudioOut -lSceUserService -lScePad -lSceNet -lSceSsl -lSceHttp -lSceNetCtl -lSceImeDialog -lSceSysmodule
 # The player engine is in player/ (shared upstream with PCMozi); src/ is the
 # Cinnamonroll PS4 app: platform back end, file list and menu.
 INCLUDES    := -Iplayer -Isrc -isystem player/third_party

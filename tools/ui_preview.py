@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Renders screenshots of Cinnamonroll's browser UI on a PC.
+"""Renders screenshots of Cinnamonroll's library UI on a PC.
 
     python3 tools/ui_preview.py [output-dir]
 
-Only the drawing code (src/browser.c, backdrop.c, art.c and the shared
-player/ui.c, font.c, osd.c) is compiled, together with the existing fake
-console back end in player/test/plat_null.c. No FFmpeg or PS4 toolchain is
+Only the drawing code (src/browser.c, backdrop.c, art.c, artwork.c, uikit.c,
+the library/history/settings/online helpers and the shared player/ui.c,
+font.c, osd.c) is compiled, together with the fake console back end in
+player/test/plat_null.c and host/plat_host.c. No FFmpeg or PS4 toolchain is
 needed, only clang and Python 3.
 
-The script builds a small fixture folder tree, drives the browser with
-plat_null's scripted controller (PLAYER_KEYS) and converts the last frame of
-each run from PPM to PNG using only the standard library.
+The script builds a small fixture folder tree (with generated poster and
+backdrop art, watch history and one cached online metadata entry), drives
+the browser with plat_null's scripted controller (PLAYER_KEYS) and converts
+the last frame of each run from PPM to PNG using only the standard library.
 """
 import glob
+import math
 import os
 import re
 import shutil
@@ -65,16 +68,19 @@ FIXTURE_ROOT_FILES = [
     "Tears of Steel (2012).mkv",
 ]
 
-# (output name, fixture folder, PLAYER_KEYS script).
-# Each script starts with a wait so the first button is seen as a new press;
-# it ends with a wait so the last dumped frame shows the settled screen.
-SCENARIOS = [
-    ("01-browser-root", "video", "1200"),
-    ("02-browser-show-folder", "video", "500 x 1500"),
-    ("03-browser-season", "video", "500 x x d d d 1500"),
-    ("04-browser-season-scrolled", "video", "500 x x " + "d " * 13 + "1500"),
-    ("05-browser-empty", "empty", "1200"),
+# Keyboard layout used by the in-app fallback keyboard (src/browser.c).
+KEY_ROWS = [
+    "ABCDEFGHIJ",
+    "KLMNOPQRST",
+    "UVWXYZ0123",
+    "456789'-._",
 ]
+
+# Warm Cinnamonroll palettes: top, bottom, glow one, glow two, swirled ring.
+PALETTE_CINNAMON = ((46, 27, 21), (14, 9, 7), (217, 152, 106), (242, 167, 181), (255, 242, 222))
+PALETTE_BERRY = ((58, 25, 36), (18, 10, 14), (242, 167, 181), (217, 152, 106), (255, 242, 222))
+PALETTE_GLAZE = ((84, 47, 35), (27, 15, 12), (255, 236, 210), (240, 170, 120), (242, 167, 181))
+PALETTE_COCOA = ((33, 23, 34), (11, 8, 13), (208, 112, 133), (217, 152, 106), (255, 242, 222))
 
 
 def app_version():
@@ -100,28 +106,14 @@ def build_preview(out_dir):
         "-o", exe,
         "tools/preview_main.c",
         "src/browser.c", "src/backdrop.c", "src/art.c",
+        "src/artwork.c", "src/uikit.c", "src/history.c",
+        "src/library.c", "src/settings.c", "src/json.c", "src/online.c",
         "player/ui.c", "player/font.c", "player/osd.c",
         "player/test/plat_null.c", "host/plat_host.c",
         "-lm", "-lpthread",
     ]
     subprocess.run(cmd, cwd=ROOT, check=True)
     return exe
-
-
-def make_fixture(out_dir):
-    fix = os.path.join(out_dir, "fixture")
-    video = os.path.join(fix, "video")
-    empty = os.path.join(fix, "empty")
-    os.makedirs(video, exist_ok=True)
-    os.makedirs(empty, exist_ok=True)
-    for folder, files in FIXTURE_DIRS.items():
-        path = os.path.join(video, folder)
-        os.makedirs(path, exist_ok=True)
-        for name in files:
-            open(os.path.join(path, name), "wb").close()
-    for name in FIXTURE_ROOT_FILES:
-        open(os.path.join(video, name), "wb").close()
-    return fix
 
 
 def read_ppm(path):
@@ -170,12 +162,215 @@ def write_png(path, w, h, rgb):
         f.write(png)
 
 
-def render(exe, fix, out_dir, name, folder, keys):
+def _lerp(a, b, t):
+    return int(a + (b - a) * t + 0.5)
+
+
+def _mix(r, g, b, col, k):
+    if k <= 0.0:
+        return r, g, b
+    if k > 1.0:
+        k = 1.0
+    return (int(r + (col[0] - r) * k), int(g + (col[1] - g) * k), int(b + (col[2] - b) * k))
+
+
+def art_rgb(w, h, palette, backdrop):
+    """Draws an original abstract Cinnamonroll-style poster or backdrop."""
+    top, bottom, g1, g2, ring = palette
+    out = bytearray(w * h * 3)
+    idx = 0
+    if backdrop:
+        cx1, cy1, rad1 = 0.74 * w, 0.42 * h, 0.55 * w
+        cx2, cy2, rad2 = 0.20 * w, 0.62 * h, 0.42 * w
+    else:
+        cx1, cy1, rad1 = 0.72 * w, 0.30 * h, 0.62 * w
+        cx2, cy2, rad2 = 0.22 * w, 0.78 * h, 0.52 * w
+    for y in range(h):
+        fy = y / max(1, h - 1)
+        for x in range(w):
+            t = fy
+            r = _lerp(top[0], bottom[0], t)
+            g = _lerp(top[1], bottom[1], t)
+            b = _lerp(top[2], bottom[2], t)
+            # wide vignette towards the corners
+            dx = (x / max(1, w - 1)) - 0.5
+            dy = fy - 0.5
+            edge = (dx * dx + dy * dy) * 0.55
+            r = int(r * (1.0 - edge))
+            g = int(g * (1.0 - edge))
+            b = int(b * (1.0 - edge))
+
+            ddx = x - cx1
+            ddy = y - cy1
+            d = math.sqrt(ddx * ddx + ddy * ddy) / rad1
+            if d < 1.0:
+                r, g, b = _mix(r, g, b, g1, (1.0 - d) * (1.0 - d) * 0.85)
+            ddx = x - cx2
+            ddy = y - cy2
+            d = math.sqrt(ddx * ddx + ddy * ddy) / rad2
+            if d < 1.0:
+                r, g, b = _mix(r, g, b, g2, (1.0 - d) * (1.0 - d) * 0.65)
+
+            if not backdrop:
+                ddx = x - w * 0.5
+                ddy = y - h * 0.50
+                d = math.sqrt(ddx * ddx + ddy * ddy)
+                band = abs(d - w * 0.28) / (w * 0.032)
+                if band < 1.0:
+                    r, g, b = _mix(r, g, b, ring, (1.0 - band) * 0.62)
+                band = abs(d - w * 0.17) / (w * 0.024)
+                if band < 1.0:
+                    r, g, b = _mix(r, g, b, ring, (1.0 - band) * 0.42)
+            else:
+                # soft diagonal light sweep
+                sweep = abs((x / max(1, w - 1)) + fy * 0.45 - 0.92) / 0.10
+                if sweep < 1.0:
+                    r, g, b = _mix(r, g, b, ring, (1.0 - sweep) * 0.06)
+
+            out[idx] = 0 if r < 0 else 255 if r > 255 else r
+            out[idx + 1] = 0 if g < 0 else 255 if g > 255 else g
+            out[idx + 2] = 0 if b < 0 else 255 if b > 255 else b
+            idx += 3
+    return bytes(out)
+
+
+def write_art(path, w, h, palette, backdrop):
+    write_png(path, w, h, art_rgb(w, h, palette, backdrop))
+
+
+def meta_key(kind, title):
+    """Mirrors hash_key() in src/library.c (FNV-1a over kind, '|', lower title)."""
+    h = 1469598103934665603
+    for b in (ord("s") if kind == "show" else ord("m"), ord("|")):
+        h ^= b
+        h = (h * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    for ch in title.lower().encode("utf-8"):
+        h ^= ch
+        h = (h * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def make_fixture(out_dir):
+    fix = os.path.join(out_dir, "fixture")
+    video = os.path.join(fix, "video")
+    empty = os.path.join(fix, "empty")
+    data = os.path.join(fix, "data")
+    empty_data = os.path.join(fix, "empty_data")
+    for d in (video, empty, data, empty_data,
+              os.path.join(data, "cache", "meta"), os.path.join(data, "cache", "art")):
+        os.makedirs(d, exist_ok=True)
+    for folder, files in FIXTURE_DIRS.items():
+        path = os.path.join(video, folder)
+        os.makedirs(path, exist_ok=True)
+        for name in files:
+            open(os.path.join(path, name), "wb").close()
+    for name in FIXTURE_ROOT_FILES:
+        open(os.path.join(video, name), "wb").close()
+
+    # Local artwork: a folder poster/backdrop for Cinnamon Bakery and sidecar
+    # art for Sintel. Local art always wins over online art.
+    bakery = os.path.join(video, "Cinnamon Bakery")
+    write_art(os.path.join(bakery, "poster.png"), 240, 360, PALETTE_GLAZE, False)
+    write_art(os.path.join(bakery, "backdrop.png"), 640, 360, PALETTE_GLAZE, True)
+    write_art(os.path.join(video, "Sintel (2010).png"), 240, 360, PALETTE_COCOA, False)
+    write_art(os.path.join(video, "Sintel (2010)-backdrop.png"), 640, 360, PALETTE_COCOA, True)
+
+    # Watch history: three in-progress titles (newest first) and one finished
+    # film that must stay out of Continue Watching.
+    def vpath(*parts):
+        return os.path.join(video, *parts)
+
+    history = [
+        (512.0, 1420.0, 1000, 0, vpath("Cinnamon Bakery", "Season 1", "S01E04 - The Secret Ingredient.mkv")),
+        (300.0, 1400.0, 900, 0, vpath("Glaze & Dough", "Season 1", "S01E01 - Whisk Me Away.mkv")),
+        (950.0, 2400.0, 800, 0, vpath("Big Buck Bunny (2008).mp4")),
+        (0.0, 2100.0, 700, 1, vpath("Sintel (2010).mkv")),
+    ]
+    with open(os.path.join(data, "history.tsv"), "w", encoding="utf-8") as f:
+        for pos, dur, last, finished, path in history:
+            f.write(f"{pos:.1f}\t{dur:.1f}\t{last}\t{finished}\t{path}\n")
+
+    with open(os.path.join(data, "settings.txt"), "w", encoding="utf-8") as f:
+        f.write("online=1\n")
+
+    # One seeded online metadata entry (no local artwork) for Glaze Dough.
+    # The art files are PNG bytes with the cache's .jpg names; stb_image
+    # detects the format from the bytes.
+    key = meta_key("show", "Glaze Dough")
+    with open(os.path.join(data, "cache", "meta", key + ".txt"), "w", encoding="utf-8") as f:
+        f.write("year=2024\n")
+        f.write("overview=Two pastry chefs whisk up something sweet in a tiny kitchen where every "
+                "mistake becomes tomorrow's special. A cozy story about patience, butter and "
+                "friends who always save you the last roll.\n")
+        f.write("provider=AniList\n")
+        f.write("poster=1\n")
+        f.write("backdrop=1\n")
+    write_art(os.path.join(data, "cache", "art", key + "_p.jpg"), 240, 360, PALETTE_BERRY, False)
+    write_art(os.path.join(data, "cache", "art", key + "_b.jpg"), 640, 360, PALETTE_BERRY, True)
+    return fix
+
+
+def type_keys(text):
+    """Script tokens that type text on the in-app fallback keyboard and finish."""
+    tokens = []
+    row = col = 0
+    for ch in text.upper():
+        found = None
+        for r, keys in enumerate(KEY_ROWS):
+            if ch in keys:
+                found = (r, keys.index(ch))
+                break
+        if found is None:
+            continue
+        tr, tc = found
+        while row < tr:
+            tokens.append("d")
+            row += 1
+        while row > tr:
+            tokens.append("u")
+            row -= 1
+        width = len(KEY_ROWS[tr])
+        right = (tc - col) % width
+        left = (col - tc) % width
+        if right <= left:
+            tokens.extend(["r"] * right)
+        else:
+            tokens.extend(["l"] * left)
+        col = tc
+        tokens.append("x")
+    tokens.append("p")                      # OPTIONS = Done
+    return " ".join(tokens)
+
+
+# (output name, fixture folder, data folder, PLAYER_KEYS script).
+# Each script starts with a wait so the first button is seen as a new press;
+# it ends with a wait so the last dumped frame shows the settled screen.
+SCENARIOS = [
+    ("01-home", "video", "data", "1600"),
+    ("02-home-continue", "video", "data", "1500 d 800"),
+    ("03-home-shows", "video", "data", "1500 d d 500 r r 900"),
+    ("04-browse", "video", "data", "1500 R 1300"),
+    ("05-browse-filter", "video", "data", "1500 R 400 u 400 r 900"),
+    ("06-show-detail", "video", "data", "1500 d d x 1300"),
+    ("07-show-seasons", "video", "data", "1500 d d x 700 u u u u r 1000"),
+    ("08-movie-detail", "video", "data", "1500 d d d r r x 1300"),
+    ("09-search-keyboard", "video", "data", "1500 R R 500 x 900"),
+    ("10-search-results", "video", "data", "1500 R R 500 x " + type_keys("the") + " 600 d 1200"),
+    ("11-settings", "video", "data", "1500 L 1200"),
+    ("12-settings-keyboard", "video", "data", "1500 L 500 d x 900"),
+    ("13-files-fallback", "video", "data", "1500 L 500 d d d d d x 1200"),
+    ("14-home-empty", "empty", "empty_data", "1300"),
+]
+
+
+def render(exe, fix, out_dir, name, folder, data_folder, keys):
     dump = os.path.join(out_dir, "dump-" + name)
     shutil.rmtree(dump, ignore_errors=True)
     os.makedirs(dump)
     env = os.environ.copy()
     env["CINNAMONROLL_LOCAL"] = os.path.join(fix, folder)
+    env["PLAYER_DATA"] = os.path.join(fix, data_folder)
+    env["PLAYER_SIZE"] = "1280x720"
     env["PLAYER_KEYS"] = keys
     env["PLAYER_DUMP_DIR"] = dump
     env["PLAYER_DUMP_EVERY"] = "30"         # every half second at 60 Hz
@@ -195,8 +390,8 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     exe = build_preview(out_dir)
     fix = make_fixture(out_dir)
-    for name, folder, keys in SCENARIOS:
-        png, w, h = render(exe, fix, out_dir, name, folder, keys)
+    for name, folder, data_folder, keys in SCENARIOS:
+        png, w, h = render(exe, fix, out_dir, name, folder, data_folder, keys)
         print(f"{os.path.relpath(png, ROOT)}: {w}x{h}")
 
 

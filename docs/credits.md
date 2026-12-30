@@ -23,14 +23,21 @@ original copyright notice is kept in `LICENSE`.
   Licence: `player/fonts/NotoSans-LICENSE.txt`.
 - **DejaVu Sans Bold** — subtitle text.
   Licence: `player/fonts/DejaVu-LICENSE.txt`.
-- **stb_truetype.h / stb_image_write.h** — public domain / MIT.
-  See `player/third_party/`.
+- **stb_truetype.h / stb_image_write.h / stb_image.h** — public domain / MIT.
+  See `player/third_party/`. `stb_image.h` (v2.34) decodes cached JPEG/PNG
+  poster and backdrop artwork.
+- **TMDB, AniList and Jikan** — optional online metadata and artwork are
+  fetched at runtime only when the console is online and the user leaves the
+  online setting enabled. No API keys or fetched content are stored in this
+  repository; results live on the console under `/data/cinnamonroll/cache/`.
 
 ## Cinnamonroll original work
 
 - Name, app icon, menu mark and colour palette.
-- Local-only browser (`src/browser.c`, `src/main.c`).
-- Build workflow (`.github/workflows/build.yml`), brand generator
-  (`tools/mkbrand.py`) and documentation.
+- Library screens, design toolkit, artwork cache and generated fallback cards
+  (`src/browser.c`, `src/uikit.c`, `src/artwork.c`, `src/library.c`,
+  `src/history.c`, `src/settings.c`, `src/online.c`, `src/main.c`).
+- Build workflow (`.github/workflows/build.yml`), UI preview workflow, brand
+  generator (`tools/mkbrand.py`) and documentation.
 
 No Crunchyroll, Sony or Sanrio artwork, logos or code are included.

@@ -3,7 +3,29 @@
 Cinnamonroll is developed in small, installable milestones. Each one ends
 with a `.pkg` that can be sideloaded on the PS4.
 
-## 0.1.4 — cached framebuffer (current)
+## 0.2.0 — library and home screen (current)
+
+- Cinnamonroll design system: cards, pills, gradients, bold type.
+- Scan `/data/video`: each top-level folder is a series with recursive
+  episodes; loose videos are films unless named with a TV episode marker.
+- Home screen with featured hero banner, Continue Watching, Shows and Movies
+  rows; resume buttons on the hero and title pages.
+- Browse poster grid with All/Series/Films filters and Search with the system
+  keyboard plus a built-in fallback keyboard.
+- Series page with backdrop, overview, season chips and episode list with
+  per-episode progress; film page with Play/Resume and Start over.
+- Per-file watch history stored in `/data/cinnamonroll/history.tsv`.
+- Local artwork discovery (`poster`, `folder`, `cover`, `thumb`, `backdrop`,
+  sidecars) with original procedural fallback cards.
+- Automatic online artwork and descriptions when the PS4 is online: TMDB
+  (optional key or v4 read token in Settings), AniList and Jikan. Cached in
+  `/data/cinnamonroll/cache/`, local artwork wins, negative results cached.
+- Settings: online toggle, TMDB key, refresh artwork/info, rescan library,
+  clear history, Files fallback and About.
+- UI preview renderer covers the library screens with seeded history, local
+  art, cached metadata and keyboard fixtures.
+
+## 0.1.4 — cached framebuffer
 
 - Draw into a cached CPU framebuffer and copy it to the PS4 video buffer on
   flip. Reading back from video memory made overlay blending cost ~60 ms per
@@ -41,17 +63,6 @@ with a `.pkg` that can be sideloaded on the PS4.
 - Original icon, menu mark and warm palette.
 - GitHub Actions build producing `IV0000-CINN00001_00-CINNAMONROLL0000.pkg`.
 
-## 0.2.0 — library and home screen
-
-- Cinnamonroll design system: cards, pills, gradients, bold type.
-- Scan `/data/video`: each folder is a show, loose videos are movies.
-- Home screen with hero banner, Continue Watching, All Shows and Movies rows.
-- Browse grid and show page with episode list.
-- Per-file watch history stored in `/data/cinnamonroll/history.tsv`.
-- Optional poster art: `poster.jpg` / `folder.jpg` in a show folder, or a
-  same-named `.jpg` beside a loose video.
-- Settings screen: autoplay, clear history, about.
-
 ## 0.3.0 — player experience
 
 - Re-themed overlay and pause menu.
@@ -60,12 +71,13 @@ with a `.pkg` that can be sideloaded on the PS4.
 
 ## 0.4.0 — polish
 
-- Manual poster picker or cached frame thumbnails (if CPU cost is acceptable).
-- UI preview renderer in CI for 720p and 1080p screens.
 - Release checklist, install guide and known-issues list.
+- Further UI and performance tuning based on PS4 test feedback.
 
-## Not planned
+## Later / not planned for now
 
-- Streaming-service integration, DRM or online metadata scraping.
+- Video-frame thumbnails are skipped for now to keep the menu fast; titles
+  without local or online art use the original generated cards.
+- Streaming-service integration or DRM.
 - USB-drive media browsing or SMB network shares.
 - "Skip intro" markers.

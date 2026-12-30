@@ -1667,7 +1667,7 @@ static void resume_write(const char *name, double seconds)
 
 /* --- main entry --------------------------------------------------------- */
 
-int player_run(const char *path, double max_seconds, PlayerStats *stats)
+int player_run_from(const char *path, double max_seconds, double start_seconds, PlayerStats *stats)
 {
     pthread_t demux_t, video_t, audio_t;
     Scaler scaler = { 0 };
@@ -1786,7 +1786,8 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         snprintf(resume_name, sizeof(resume_name), "%s", path);
     double file_start = P.fmt->start_time != AV_NOPTS_VALUE ? (double)P.fmt->start_time / AV_TIME_BASE : 0.0;
     double file_length = P.fmt->duration > 0 ? (double)P.fmt->duration / AV_TIME_BASE : 0.0;
-    double resume_at = max_seconds > 0 ? 0.0 : resume_read(resume_name);
+    double resume_at = max_seconds > 0 ? 0.0
+                     : start_seconds >= 0.0 ? start_seconds : resume_read(resume_name);
     if (resume_at < RESUME_MARGIN || (file_length > 0 && resume_at > file_length - RESUME_MARGIN))
         resume_at = 0.0;
     if (resume_at > 0.0) {                          /* the demux thread starts with this jump */
@@ -2323,9 +2324,18 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
         }
     }
 
+    double final_at = isnan(pos) ? st.seconds_played : (seeking ? seek_goal : pos) - file_start;
+    if (final_at < 0.0)
+        final_at = 0.0;
+    if (file_length > 0.0 && final_at > file_length)
+        final_at = file_length;
+    st.duration_seconds = file_length;
+    st.final_position = final_at;
+    st.reached_end = ended || (file_length > 0.0 && final_at > file_length - RESUME_MARGIN);
+
     if (max_seconds <= 0 && !failed) {
-        double at = isnan(pos) ? 0.0 : (seeking ? seek_goal : pos) - file_start;
-        if (ended || (file_length > 0 && at > file_length - RESUME_MARGIN))
+        double at = final_at;
+        if (st.reached_end)
             at = 0.0;                               /* seen to the end: next time from the start */
         resume_write(resume_name, at);
     }
@@ -2371,4 +2381,9 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats)
     if (stats)
         *stats = st;
     return failed ? -1 : 0;
+}
+
+int player_run(const char *path, double max_seconds, PlayerStats *stats)
+{
+    return player_run_from(path, max_seconds, -1.0, stats);
 }

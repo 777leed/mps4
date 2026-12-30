@@ -15,6 +15,10 @@
 #include <orbis/Sysmodule.h>
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
+#include <orbis/Http.h>
+#include <orbis/Ssl.h>
+#include <orbis/Net.h>
+#include <orbis/NetCtl.h>
 
 #include "console.h"
 #include "osd.h"
@@ -373,4 +377,173 @@ uint64_t plat_time_us(void)
 void plat_sleep_us(unsigned us)
 {
     sceKernelUsleep(us);
+}
+
+/* --- network: optional metadata and artwork only ------------------------- */
+
+#define NET_SSL_POOL (0x40000)
+
+static pthread_mutex_t g_http_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_net_mem = -1, g_ssl_ctx = -1, g_http_ctx = -1;
+
+/* Homebrew is often run with an unset clock or older CA bundle; metadata and
+ * artwork are public read-only data, so accept the console's TLS result. */
+static int ssl_accept(int ssl_id, unsigned verify_err, void *const certs[], int cert_num, void *arg)
+{
+    (void)ssl_id; (void)verify_err; (void)certs; (void)cert_num; (void)arg;
+    return 1;
+}
+
+static int http_ensure(void)
+{
+    int ret;
+
+    if (g_http_ctx >= 0)
+        return 0;
+
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_HTTP);
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SSL);
+
+    ret = sceNetInit();
+    (void)ret;
+    g_net_mem = sceNetPoolCreate("cinnamonroll_net", 256 * 1024, 0);
+    if (g_net_mem < 0) {
+        osd_log("network unavailable: sceNetPoolCreate 0x%08X", (unsigned)g_net_mem);
+        g_net_mem = -1;
+        return -1;
+    }
+    g_ssl_ctx = sceSslInit(NET_SSL_POOL);
+    if (g_ssl_ctx < 0) {
+        osd_log("network unavailable: sceSslInit 0x%08X", (unsigned)g_ssl_ctx);
+        g_ssl_ctx = -1;
+        return -1;
+    }
+    g_http_ctx = sceHttpInit(g_net_mem, g_ssl_ctx, 1024 * 1024);
+    if (g_http_ctx < 0) {
+        osd_log("network unavailable: sceHttpInit 0x%08X", (unsigned)g_http_ctx);
+        g_http_ctx = -1;
+        return -1;
+    }
+    return 0;
+}
+
+int plat_network_online(void)
+{
+    static int inited;
+    OrbisNetCtlInfo info;
+
+    if (!inited) {
+        sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NETCTL);
+        inited = sceNetCtlInit() == 0 ? 1 : -1;
+    }
+    if (inited < 0)
+        return 0;
+    memset(&info, 0, sizeof(info));
+    if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_LINK, &info) == 0 && info.link)
+        return 1;
+    memset(&info, 0, sizeof(info));
+    if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS, &info) == 0 && info.ip_address[0] &&
+        strcmp(info.ip_address, "0.0.0.0") != 0)
+        return 1;
+    return 0;
+}
+
+int plat_http_request(const char *url, const char *content_type, const void *body, size_t body_len,
+                      const char *authorization, char **data, size_t *len, size_t max_len, int timeout_ms)
+{
+    int tpl = -1, conn = -1, req = -1, rc, status = 0;
+    char *buf = NULL;
+    size_t used = 0, cap = 0;
+    unsigned timeout_us = (unsigned)(timeout_ms > 0 ? timeout_ms : 5000) * 1000u;
+
+    *data = NULL;
+    *len = 0;
+    pthread_mutex_lock(&g_http_lock);
+    if (http_ensure() < 0)
+        goto fail;
+
+    tpl = sceHttpCreateTemplate(g_http_ctx, "Cinnamonroll/0.2 (PS4)", ORBIS_HTTP_VERSION_1_1, 1);
+    if (tpl < 0)
+        goto fail;
+    sceHttpsSetSslCallback(tpl, ssl_accept, NULL);
+    sceHttpSetConnectTimeOut(tpl, timeout_us);
+    sceHttpSetRecvTimeOut(tpl, timeout_us);
+    sceHttpSetSendTimeOut(tpl, timeout_us);
+    sceHttpSetResolveTimeOut(tpl, timeout_us);
+
+    conn = sceHttpCreateConnectionWithURL(tpl, url, 1);
+    if (conn < 0)
+        goto fail;
+    if (body && body_len > 0) {
+        req = sceHttpCreateRequestWithURL(conn, ORBIS_METHOD_POST, url, (uint64_t)body_len);
+        if (req >= 0)
+            sceHttpAddRequestHeader(req, "Content-Type", content_type ? content_type : "application/json", 0);
+    } else {
+        req = sceHttpCreateRequestWithURL(conn, ORBIS_METHOD_GET, url, 0);
+    }
+    if (req < 0)
+        goto fail;
+    if (authorization && *authorization)
+        sceHttpAddRequestHeader(req, "Authorization", authorization, 0);
+    rc = sceHttpSendRequest(req, body, body_len);
+    if (rc < 0)
+        goto fail;
+    if (sceHttpGetStatusCode(req, &status) < 0 || status < 200 || status >= 300)
+        goto fail;
+
+    for (;;) {
+        int n;
+        if (used + 16384 > cap) {
+            size_t ncap = cap ? cap * 2 : 65536;
+            char *grown;
+            if (ncap > max_len + 1)
+                ncap = max_len + 1;
+            if (used + 16384 > ncap) {
+                if (ncap <= used)
+                    goto fail;
+            }
+            grown = realloc(buf, ncap);
+            if (!grown)
+                goto fail;
+            buf = grown;
+            cap = ncap;
+        }
+        if (used >= max_len)
+            goto fail;
+        size_t room = cap - used - 1;
+        if (room > 16384)
+            room = 16384;
+        if (room > max_len - used)
+            room = max_len - used;
+        if (room == 0)
+            goto fail;
+        n = sceHttpReadData(req, buf + used, (uint32_t)room);
+        if (n < 0)
+            goto fail;
+        if (n == 0)
+            break;
+        used += (size_t)n;
+    }
+    if (buf)
+        buf[used] = '\0';
+    *data = buf;
+    *len = used;
+    buf = NULL;
+    sceHttpDeleteRequest(req);
+    sceHttpDeleteConnection(conn);
+    sceHttpDeleteTemplate(tpl);
+    pthread_mutex_unlock(&g_http_lock);
+    return 0;
+
+fail:
+    free(buf);
+    if (req >= 0)
+        sceHttpDeleteRequest(req);
+    if (conn >= 0)
+        sceHttpDeleteConnection(conn);
+    if (tpl >= 0)
+        sceHttpDeleteTemplate(tpl);
+    pthread_mutex_unlock(&g_http_lock);
+    return -1;
 }

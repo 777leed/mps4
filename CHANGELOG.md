@@ -2,6 +2,32 @@
 
 All notable changes to Cinnamonroll are listed here.
 
+## 0.2.0 — library and home screen
+
+- New Cinnamonroll interface in a 1280x720 design space: Home, Browse, Search,
+  Settings, series and film pages, plus the raw Files browser as a fallback.
+- Library scan: folders in `/data/video` become series (episodes collected
+  recursively, release tags cleaned from titles); loose videos become films
+  unless their names carry an episode marker such as `S01E02`.
+- Home screen with featured hero banner, Continue Watching, Shows and Movies
+  rows; Browse poster grid with All/Series/Films filters; Search with the
+  system keyboard and a built-in fallback keyboard.
+- Series page with backdrop, overview, season chips and episode list with
+  resume progress; film page with Play/Resume and Start over.
+- Per-file watch history in `/data/cinnamonroll/history.tsv`; playback resumes
+  from the saved position and finished titles leave Continue Watching.
+- Original procedural poster/backdrop cards for titles without artwork, plus
+  local artwork discovery (`poster`, `folder`, `cover`, `backdrop`, sidecars).
+- Automatic online artwork and descriptions when the PS4 is online: TMDB
+  (optional API key or v4 read token entered in Settings), then AniList and
+  Jikan without keys. Results are cached under `/data/cinnamonroll/cache/`,
+  local artwork wins, and negative lookups are cached.
+- Settings: online artwork toggle, TMDB key, refresh artwork and info, rescan
+  library, clear watch history, Files fallback, About.
+- Embedded `stb_image` for JPEG/PNG artwork decoding.
+- UI preview workflow now renders the new screens with cached metadata, local
+  art, watch history and fallback keyboard fixtures.
+
 ## 0.1.4 — cached framebuffer
 
 - Draw video, subtitles, menus and the timeline overlay into a cached CPU

@@ -3,6 +3,8 @@
 #ifndef CONSOLE_H
 #define CONSOLE_H
 
+#include <stddef.h>
+
 /* The folder of the program's own files on the console. */
 #define CONFIG_DIR   "/data/cinnamonroll"
 
@@ -14,5 +16,18 @@
  * (the caller then uses its own). redraw() is called once per frame and
  * must draw and flip. */
 int plat_keyboard(const char *title, char *buf, int buf_size, int password, void (*redraw)(void));
+
+/* True when the console is connected to a network. On the PC test build
+ * this is always false, so previews never touch the network. */
+int plat_network_online(void);
+
+/* Fetches an http(s) URL. On success returns 0 and stores a malloc()ed
+ * buffer in *data and its length in *len; the caller frees it. body may be
+ * NULL for a GET; with body this is a POST (used for AniList's GraphQL).
+ * authorization, when not NULL, is sent as the Authorization header (TMDB
+ * v4 read tokens use "Bearer ..."). timeout_ms covers connect/recv/send.
+ * Returns negative on any failure. */
+int plat_http_request(const char *url, const char *content_type, const void *body, size_t body_len,
+                      const char *authorization, char **data, size_t *len, size_t max_len, int timeout_ms);
 
 #endif

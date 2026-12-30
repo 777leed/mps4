@@ -13,11 +13,12 @@ running GoldHEN. It is built as a native homebrew `.pkg` with the OpenOrbis
 toolchain and FFmpeg, and is based on the playback engine of
 [Orbis Mozi](https://github.com/goph-R/OrbisMozi).
 
-> **Status: 0.1.4 — cached framebuffer.** The local folder browser and the full
-> playback engine are in place. The player now draws into cached memory instead
-> of reading back slowly from PS4 video memory, which removes the ~60 ms
-> timeline-overlay stall. The Crunchyroll-style home screen, show pages,
-> Continue Watching and re-themed player overlay are the next milestones.
+> **Status: 0.2.0 — library and home screen.** Cinnamonroll now has a full
+> premium library interface: Home with a featured hero and Continue Watching,
+> Browse, Search, series and film pages, Settings, and a re-themed player.
+> When the PS4 is online it automatically fetches artwork and descriptions
+> from TMDB (optional key), AniList and Jikan, caches them on the console,
+> and falls back to original generated cards when offline or unmatched.
 
 ## What works now
 
@@ -26,11 +27,20 @@ toolchain and FFmpeg, and is based on the playback engine of
   Vorbis audio.
 - Embedded and sidecar `.srt` subtitles, audio-track switching, seeking and
   resume.
-- A local-only browser: no USB media access and no network shares.
+- Library view: each top-level folder becomes a series; loose videos become
+  films. Home, Browse, Search, series/film pages and Settings are all driven
+  by the controller.
+- Continue Watching and per-file resume stored in
+  `/data/cinnamonroll/history.tsv`.
+- Automatic online artwork and descriptions (TMDB, AniList, Jikan) while
+  online, cached in `/data/cinnamonroll/cache/` so later starts are instant
+  and offline-friendly. Local artwork always wins.
+- Original generated poster and backdrop cards for unmatched titles.
+- Local-only media: no USB media access and no network shares or video
+  streaming.
 - Everything is packaged as `IV0000-CINN00001_00-CINNAMONROLL0000.pkg`.
 
-The Crunchyroll-style home, browse, show and settings screens are on the
-roadmap in [docs/roadmap.md](docs/roadmap.md).
+Details of upcoming milestones are in [docs/roadmap.md](docs/roadmap.md).
 
 ## Download and install
 
@@ -52,34 +62,48 @@ to overwrite it. Your videos and settings stay in `/data`.
 
 ## Put videos on the console
 
-Create folders in `/data/video`; each folder will become a show once the
-library screens land. Loose files in `/data/video` are fine too.
+Create folders in `/data/video`; each top-level folder becomes a series and
+videos inside it (including subfolders such as `Season 1`) are scanned as
+episodes. Loose videos directly in `/data/video` become films unless the name
+contains a TV marker like `S01E02`.
+
+Artwork is optional:
+
+- Put `poster.jpg`/`poster.png` and `backdrop.jpg`/`backdrop.png` in a series
+  folder, or a same-named image beside a loose film (for example
+  `Sintel (2010).png`).
+- When the PS4 is online, missing posters and descriptions are fetched
+  automatically from TMDB, AniList and Jikan and cached under
+  `/data/cinnamonroll/cache/`. Local files always take priority. A TMDB API
+  key or v4 read token can be entered on the console in **Settings → TMDB API
+  key**; AniList and Jikan need no key.
 
 With GoldHEN's FTP server enabled (port 2121):
 
 ```sh
 ftp> open <ps4-ip> 2121
-ftp> mkdir /data/video/My Show
+ftp> mkdir "/data/video/My Show"
 ftp> put My.Show.S01E01.mkv "/data/video/My Show/My.Show.S01E01.mkv"
 ```
 
 Cinnamonroll creates `/data/video` and `/data/cinnamonroll` on first start.
-Press **Square** in the browser to refresh the folder list.
+Use **Settings → Rescan library** after adding or removing files (the raw
+**Files** browser remains available as a fallback).
 
 ## Controls
 
-| Button | Browser | While playing |
+| Button | Library screens | While playing |
 |---|---|---|
-| D-pad up/down | Move | Volume |
-| D-pad left/right | Page up/down | 10 seconds back/forward |
-| L1 / R1 | Page up/down | 10 minutes back/forward |
-| Cross | Open folder / play | Show overlay |
-| Circle | Back | Pause and open the menu |
-| Square | Refresh list | Next audio track |
-| OPTIONS | | Next subtitle track |
-| Triangle | | Diagnostics line |
+| D-pad | Navigate rows, cards and lists | Up/down: volume; left/right: 10 seconds back/forward |
+| L1 / R1 | Switch Home, Browse, Search, Settings | 10 minutes back/forward |
+| Cross | Select, open, play, type | Show overlay |
+| Circle | Back / up one level | Pause and open the menu |
+| Square | Play selected title; edit search; delete in keyboard | Next audio track |
+| OPTIONS | Finish on-screen keyboard | Next subtitle track |
+| Triangle | Clear on-screen keyboard | Diagnostics line |
 
-The player log is written to `/data/cinnamonroll/log.txt`.
+The player log is written to `/data/cinnamonroll/log.txt`; settings and watch
+history are in `/data/cinnamonroll/settings.txt` and `history.tsv`.
 
 ## Known limits
 
@@ -90,7 +114,11 @@ The player log is written to `/data/cinnamonroll/log.txt`.
 - Surround audio is mixed down to stereo.
 - ASS/SSA subtitles are shown as plain text; styling and positioning are
   ignored.
-- No streaming services, DRM, online metadata, USB browsing or SMB shares.
+- Online artwork and descriptions are optional and only for `/data/video`
+  titles; Cinnamonroll never browses remote video. No streaming services, DRM,
+  USB browsing or SMB shares.
+- Video-frame thumbnails are not generated yet; unmatched titles use original
+  procedural cards.
 
 See [docs/formats.md](docs/formats.md) for the tested formats.
 
@@ -103,15 +131,16 @@ For a local build and for the PC test harness, see
 
 ## Roadmap
 
-- **0.1.4 (this build):** cached framebuffer, smooth timeline overlay.
+- **0.2.0 (this build):** Cinnamonroll design system, Home, Browse, Search,
+  series/film pages, Continue Watching, Settings, automatic online
+  artwork/metadata with offline cache and generated fallback cards.
+- **0.1.4:** cached framebuffer, smooth timeline overlay.
 - **0.1.3:** lighter timeline overlay, frame-drop diagnostics.
 - **0.1.2:** AV1 via dav1d, clean decoder-failure handling.
 - **0.1.1:** MP4/seek fixes, input and decoder diagnostics.
 - **0.1.0:** foundation, local browser, build pipeline.
-- **0.2.0:** Cinnamonroll design system, home screen, poster cards, show
-  pages, Continue Watching.
 - **0.3.0:** re-themed player overlay, Up Next countdown, autoplay.
-- **0.4.0:** optional poster art, settings, polish and release package.
+- **0.4.0:** polish, release checklist and package.
 
 Details are in [docs/roadmap.md](docs/roadmap.md).
 
@@ -121,8 +150,9 @@ Cinnamonroll is released under the [MIT licence](LICENSE). It is a fork of
 [Orbis Mozi](https://github.com/goph-R/OrbisMozi) by goph-R; the playback
 engine in `player/` is shared upstream with PCMozi.
 
-It bundles FFmpeg (LGPL 2.1 or later), dav1d (BSD 2-Clause) and Noto Sans /
-DejaVu fonts under their own licences. See [docs/credits.md](docs/credits.md).
+It bundles FFmpeg (LGPL 2.1 or later), dav1d (BSD 2-Clause), stb_image
+(public domain / MIT) and Noto Sans / DejaVu fonts under their own licences.
+See [docs/credits.md](docs/credits.md).
 
 Cinnamonroll is not affiliated with or endorsed by Crunchyroll, Sony
 Interactive Entertainment or Sanrio. "PlayStation" and "PS4" are trademarks

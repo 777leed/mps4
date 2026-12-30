@@ -40,4 +40,9 @@ void ui_frame(uint32_t *fb, int fb_w, int fb_h, int x, int y, int w, int h, int 
 /* Fills the whole buffer with a picture of another size, stretched. */
 void ui_stretch(uint32_t *fb, int fb_w, int fb_h, const uint32_t *src, int src_w, int src_h);
 
+/* Keeps ui_text() inside a pixel rectangle; scrolling menus use this so rows
+ * disappear cleanly at a panel's edge. The overlay never sets a clip. */
+void ui_set_clip(int x, int y, int w, int h);
+void ui_clear_clip(void);
+
 #endif

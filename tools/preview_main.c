@@ -10,11 +10,12 @@
 int main(void)
 {
     char path[1500];
+    double start = 0.0;
 
     if (plat_init() != 0)
         return 1;
     ui_follow_screen(1);
-    if (browser_pick(path, sizeof(path)))
-        printf("picked: %s\n", path);
+    if (browser_pick(path, sizeof(path), &start))
+        printf("picked: %s from %.1f\n", path, start);
     return 0;
 }

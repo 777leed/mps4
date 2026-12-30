@@ -1,8 +1,8 @@
-## Experimental read-only NTFS USB • 0.3.2
+## Experimental read-only NTFS USB • 0.3.3
 
 Connect the SSD, open **Settings → Files**, then press **Triangle**. Cross plays a video, Square scans again, Circle returns to local files. Keep the drive connected until playback stops. Resume history stays on the console. No formatting, filesystem mount, recovery, or drive writes.
 
-This branch probes accessible /dev/da0 through /dev/da7 for the first supported NTFS volume (whole disk, primary MBR or GPT, 512-byte logical sectors). Firmware permissions or an incompatible USB enclosure can prevent detection. There is no privilege escalation. The scan is synchronous and may pause the UI. It reads at most 262144 MFT records and shows at most 4096 videos as a flat list, including files in hidden folders or the recycle bin. Duplicate names may look alike. Use trusted, cleanly ejected drives only.
+This branch probes accessible /dev/da1 through /dev/da7 and their first eight x/s partition nodes for the first supported NTFS volume (whole disk, primary MBR or GPT, 512-byte logical sectors). Firmware permissions or an incompatible USB enclosure can prevent detection. There is no privilege escalation. The scan is synchronous and may pause the UI. It reads at most 262144 MFT records and shows at most 4096 videos as a flat list, including files in hidden folders or the recycle bin. Duplicate names may look alike. Use trusted, cleanly ejected drives only.
 
 Ordinary uncompressed files only. Sparse, encrypted, multi-attribute, heavily fragmented or very long names may be missing. Embedded tracks use the normal player. No external subtitles, automatic Home import or artwork scanning on NTFS yet. The image test checks byte reads and seeks, not hardware access or video decoding. Test on console before relying on this build.
 

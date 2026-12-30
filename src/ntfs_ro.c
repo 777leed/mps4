@@ -3,6 +3,13 @@
  * Only ordinary, fully initialized, single-attribute DATA streams are supported. */
 #include "ntfs_ro.h"
 #include <fcntl.h>
+#include <errno.h>
+#ifndef PLAT_NULL_CONSOLE
+#include "osd.h"
+#define TRACE(...) osd_log(__VA_ARGS__)
+#else
+#define TRACE(...) ((void)0)
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +32,10 @@ typedef struct {
     Q base, bytes, serial, pos;
     unsigned cluster, record;
     Stream mft, file;
-    U buf[BLOCK], rec[4096];
+    U storage[BLOCK+4095], rec[4096];
+    U *buf;
+    unsigned alignment, sector_size;
+    int stage, io_error;
 } Disk;
 
 static Q le(const U *p, int n)
@@ -43,10 +53,17 @@ static int raw(Disk *s, Q off, void *dst, unsigned n)
     U *out = dst;
     if (off > LIMIT - n - BLOCK) return 0;
     while (n) {
-        unsigned skip = off % 512, take = n < BLOCK-skip ? n : BLOCK-skip;
-        unsigned bytes = (skip + take + 511) & ~511u;
-        if (lseek(s->fd, (off_t)(off-skip), SEEK_SET) != (off_t)(off-skip) ||
-            read(s->fd,s->buf,bytes) != (ssize_t)bytes) return 0;
+        unsigned skip = off % s->alignment, take = n < BLOCK-skip ? n : BLOCK-skip;
+        unsigned bytes = (skip + take + s->alignment-1) & ~(s->alignment-1);
+        if (lseek(s->fd,(off_t)(off-skip),SEEK_SET)!=(off_t)(off-skip)) {
+            s->io_error=errno;
+            return 0;
+        }
+        ssize_t got=read(s->fd,s->buf,bytes);
+        if (got < (ssize_t)(skip+take)) {
+            s->io_error=got<0 ? errno : EIO;
+            return 0;
+        }
         memcpy(out,s->buf+skip,take);
         out += take;
         off += take;
@@ -140,9 +157,12 @@ static int stream(Disk *s, Stream *f)
 static int volume(Disk *s, Q sector, Q serial)
 {
     U b[512];
-    if (sector>LIMIT/512 || !raw(s,sector*512,b,512) ||
-        memcmp(b+3,"NTFS    ",8) || w(b+11)!=512 || !b[13] ||
-        (b[13]&(b[13]-1)) || w(b+510)!=0xaa55) return 0;
+    if (sector>LIMIT/512 || !raw(s,sector*512,b,512)) return 0;
+    if (s->stage<2) s->stage=2;
+    if (memcmp(b+3,"NTFS    ",8)) return 0;
+    if (s->stage<3) { s->stage=3; s->sector_size=w(b+11); }
+    if (w(b+11)!=512 || !b[13] || (b[13]&(b[13]-1)) || w(b+510)!=0xaa55) return 0;
+    s->stage=4;
     s->serial=le(b+72,8);
     if (serial && s->serial!=serial) return 0;
     s->base=sector*512;
@@ -178,21 +198,52 @@ static void release(void *handle)
     Disk *s=handle;
     if (s) { if (s->fd>=0) close(s->fd); free(s); }
 }
-static Disk *connect_disk(Q serial)
+static Disk *connect_disk(Q serial,char *err,size_t cap)
 {
     Disk *s=calloc(1,sizeof(*s));
-    if (!s) return NULL;
-    for (int i=0;i<8;i++) {
+    if (!s) { snprintf(err,cap,"USB reader allocation failed."); return NULL; }
+    s->buf=(U *)(((uintptr_t)s->storage+4095)&~(uintptr_t)4095);
+    int best=-1;
+    snprintf(err,cap,"N0: No USB disk visible to the app.");
 #ifdef PLAT_NULL_CONSOLE
-        const char *path=getenv("CINNAMONROLL_NTFS_IMAGE");
-        if (i || !path) break;
+    const char *path=getenv("CINNAMONROLL_NTFS_IMAGE");
+    for (int i=0;path && i<1;i++) {
 #else
+    /* da0 is internal. Try removable drives first, then partition nodes. */
+    for (int i=0;i<7*17;i++) {
         char path[32];
-        snprintf(path,sizeof(path),"/dev/da%d",i);
+        int disk=1+i%7, part=i/7;
+        if (!part) snprintf(path,sizeof(path),"/dev/da%d",disk);
+        else snprintf(path,sizeof(path),"/dev/da%d%c%d",disk,part<=8?'x':'s',1+(part-1)%8);
 #endif
         s->fd=open(path,O_RDONLY);
-        if (s->fd<0) continue;
+        if (s->fd<0) {
+            int code=errno;
+            if (code!=ENOENT) {
+                TRACE("NTFS %s open errno=%d",path,code);
+                if (best<0) {
+                    best=0;
+                    snprintf(err,cap,"N1: Cannot open %s (errno %d).",path,code);
+                }
+            }
+            continue;
+        }
+        s->stage=1;
+        s->io_error=0;
+        s->alignment=512;
         if (probe(s,serial)) return s;
+        if (s->stage==1) {
+            s->alignment=4096;
+            if (probe(s,serial)) return s;
+        }
+        TRACE("NTFS %s stage=%d sector=%u errno=%d",path,s->stage,s->sector_size,s->io_error);
+        if (s->stage>best) {
+            best=s->stage;
+            if (best==1) snprintf(err,cap,"N2: %s opened, read failed (errno %d).",path,s->io_error);
+            if (best==2) snprintf(err,cap,"N3: %s readable. No NTFS signature found.",path);
+            if (best==3) snprintf(err,cap,"N4: %s NTFS boot data unsupported. Sector %u.",path,s->sector_size);
+            if (best==4) snprintf(err,cap,"N5: %s NTFS found. Cannot load file table (errno %d).",path,s->io_error);
+        }
         close(s->fd);
     }
     free(s);
@@ -233,8 +284,9 @@ static void uri_for(Disk *s,unsigned id,const char *name,char *uri,size_t cap)
 
 int ntfs_scan(NtfsVisit visit,char *error,size_t capacity)
 {
-    Disk *s=connect_disk(0);
-    const char *reason="No readable NTFS volume. Check USB access and reconnect the drive.";
+    Disk *s=connect_disk(0,error,capacity);
+    if (!s) return 0;
+    const char *reason="USB scan allocation failed.";
     U *batch=malloc(BLOCK);
     if (!s || !batch) goto fail;
     Q end=s->mft.size/s->record;
@@ -270,7 +322,7 @@ static void *open_video(const char *path,char *err,size_t size)
     char name[300],uri[380];
     Disk *s=NULL;
     if (sscanf(path,"ntfs:%16llx/%u-",&serial,&id)==2 && id>=16 && id<262144 &&
-        (s=connect_disk(serial)) && fetch(s,&s->mft,(Q)id*s->record,s->rec,s->record) &&
+        (s=connect_disk(serial,err,size)) && fetch(s,&s->mft,(Q)id*s->record,s->rec,s->record) &&
         unpack(s) && filename(s,name,sizeof(name)) && stream(s,&s->file)) {
         uri_for(s,id,name,uri,sizeof(uri));
         if (!strcmp(uri,path)) return s;

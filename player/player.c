@@ -1113,7 +1113,7 @@ static int overlay_reduced_motion(void)
     return cached;
 }
 
-static int overlay_height(int W, int H) { return ov(156, ui_ref(W, H)); }
+static int overlay_height(int W, int H) { return ov(192, ui_ref(W, H)); }
 
 /* The thin timeline when the strip is at rest; used for mouse clicks and for
  * the bottom hover strip. */
@@ -1122,7 +1122,7 @@ static void overlay_bar(int W, int H, int *x, int *y, int *w, int *h)
     int R = ui_ref(W, H), mx = ov(96, R);
 
     *x = mx;
-    *y = H - ov(72, R);
+    *y = H - ov(94, R);
     *w = W - 2 * mx;
     *h = ov(24, R);
 }
@@ -1213,12 +1213,12 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
 
     int mx = ov(96, R), tx0 = mx, tw = W - 2 * mx;
     if (tw < 1) { tx0 = 0; tw = W; }
-    int font_t = ov(28, R), font_m = ov(24, R);
+    int font_t = ov(32, R), font_m = ov(27, R);
     char fitted[400];
     ui_fit(font_t, title ? title : "", tw, fitted, sizeof(fitted));
-    ui_text(buf, W, hh, tx0, hh - ov(102, R), font_t, fitted, OV_PAPER);
+    ui_text(buf, W, hh, tx0, hh - ov(129, R), font_t, fitted, OV_PAPER);
 
-    int ty = hh - ov(72, R), th = ov(4, R);
+    int ty = hh - ov(94, R), th = ov(4, R);
     if (th < 2) th = 2;
     strip_fill(buf, W, hh, tx0, ty, tw, th, OV_PAPER, 40);
     if (!(position > 0))
@@ -1254,7 +1254,7 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
         for (int i=0;i<5;i++) {
             int len=ui_text_width(font_m,actions[i]);
             if (i==control)
-                strip_fill(buf,W,hh,x-ov(12,R),base-ov(29,R),len+ov(24,R),ov(40,R),OV_PAPER,255);
+                strip_fill(buf,W,hh,x-ov(12,R),base-ov(31,R),len+ov(24,R),ov(43,R),OV_PAPER,255);
             ui_text(buf,W,hh,x,base,font_m,actions[i],i==control ? OV_INK : OV_PAPER);
             x+=len+gap;
         }
@@ -1658,7 +1658,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
     for (;;) {
         control=timeline_pick(W,H,still,title,m->shot_pos,duration,control);
         if (!control || plat_leave()) break;
-        if (control==4 && (g_setup.menu & PLAYER_MENU_EXIT)) { m->leave=1; break; }
+        if (control==4) { m->leave=1; break; }
         const char *const names[MAIN_COUNT] = {
             [CONTINUE] = "Continue", [SUBTITLES] = "Subtitles", [AUDIO] = "Audio", [PICTURE_MODE] = "Picture",
             [FIT_WINDOW] = g_fit_window ? "Fit window: yes" : "Fit window: no",

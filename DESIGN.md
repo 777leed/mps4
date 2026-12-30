@@ -1,6 +1,6 @@
 # Cinnamonroll · Design direction
 
-**For agents working on [777leed/mps4](https://github.com/777leed/mps4).** This is the target for the native PS4 interface, based on the 0.2.0 code. Measurements and timings below are design targets. Verify performance on hardware.
+**Cinnamonroll 0.4.0** · Native PS4 UI. Check controller interactions on hardware.
 
 ## 01 / The first five seconds
 
@@ -21,14 +21,14 @@ Use the existing **1280 × 720** logical canvas. All coordinates are logical pix
 
 | Element | Position and size | Treatment |
 | --- | --- | --- |
-| Navigation | y 0–64, baseline 44 | Small Cinnamonroll wordmark at x 64. Start Home, Browse, Search, Settings at x 308. Space labels by 32. L1 and R1 hints at the right. |
+| Navigation | y 25–63, baseline 50 | Center the 18 px tabs in one compact bar. Slide the highlight over 155 ms. Keep shoulder hints in the footer. |
 | Backdrop | x 0, y 0, 1280 × 420 | Edge to edge under navigation. No corner radius. Preserve the right half for the subject. |
 | Context | x 64, baseline 102 | “Series” or “Film”. When resuming, use “Season 2 · Episode 6” if known. |
-| Title | x 64, width 600, baselines 158 and 208 | 46 px. Wrap at word boundaries. A one-line title uses the first baseline. |
+| Title | x 64, width 600, baselines 165 and 221 | 56 px. Wrap at word boundaries. A one-line title uses the first baseline. |
 | Supporting copy | x 64, width 560 | One-line title gets metadata at 194 and up to two overview lines at 224 and 248. Two-line title gets metadata at 244 and no overview. |
 | Actions | x 64, y 276, height 48 | Play or Resume, then Details with a 16 px gap. Width follows measured label plus 48 px, minimum 132. |
-| First shelf | x 64, heading baseline 380, art starts at y 404 | Continue Watching when available, otherwise Shows or Movies. The heading sits on the dark end of the fade. |
-| Hints | y 660–720, baseline 692 | Up to three contextual button hints, aligned to x 64. Keep the background continuous with the page. |
+| First shelf | x 64, heading baseline 380, art starts at y 410 | Continue Watching when available, otherwise Shows or Movies. The heading sits on the dark end of the fade. |
+| Hints | y 660–720, baseline 692 | Distribute contextual hints evenly across x 64–1216, with L1 and R1 on the ends of top-level pages. Keep the background continuous with the page. |
 
 **Example with history** — “Season 2 · Episode 6” above “The Long Crossing”, followed by “2024 · 24 min” and “Resume  12:08” beside “Details”. Use duration only when available. If the episode has no synopsis, leave the space open. Never fill it with a provider name or folder path.
 
@@ -51,11 +51,11 @@ Update semantic colors in `src/uikit.h`. Audit existing uses before globally rep
 | Apricot | `#F2AB79` | Progress, current tab marker, small brand detail |
 | Error | `#FFADA4` | Error heading paired with plain-language text |
 
-Use the bundled **Noto Sans Regular**. Hierarchy comes from size, space and luminance. Avoid fake bold through repeated draws. Use sentence case except proper titles. Leave the subtitle font and subtitle controls independent.
+Use DM Sans for reading, Space Grotesk Bold for display sizes and Noto Sans for missing glyphs. Hierarchy comes from size, space and luminance. Avoid fake bold through repeated draws. Use sentence case except proper titles. Leave the subtitle font and subtitle controls independent.
 
 | Role | Size / line step |
 | --- | --- |
-| Hero title | 46 / 50 |
+| Hero title | 56 / 56 |
 | Page title | 32 / 40 |
 | Shelf heading | 24 / 30 |
 | Action or selected title | 20 / 26 |
@@ -68,8 +68,8 @@ Use 4 px increments, with 8 px inside related text, 16 px between controls and 3
 
 ## 04 / Shelves and focus
 
-- **Continue Watching** uses 256 × 144 stills with 16 px gaps. Four complete cards plus 64 px of the fifth inside the safe width. Place a 4 px progress track inside the bottom edge. Below the image put the title at baseline +172 and episode or elapsed time at +196. Reserve 248 px between this shelf's heading and the next. Use the show's backdrop when there is no episode still.
-- **Shows and Movies** use 144 × 216 posters with 16 px gaps. Seven fit comfortably. Put the selected title in one stable line below the row at baseline +244. Reserve 296 px between headings. Keep poster art clean. Put text on generated covers when art is absent.
+- **Continue Watching** uses 328 × 184 stills with 16 px gaps. Place title, context and progress inside the bottom fade. Reserve 300 px between headings.
+- **Shows and Movies** use 144 × 216 posters with 16 px gaps. Seven fit comfortably. Put the selected title in one stable line below the row at baseline +241. Reserve 332 px between headings. Keep poster art clean. Put text on generated covers when art is absent.
 - **Short shelves** stay left aligned at their normal size. Hide empty shelves and remove their navigation stops. Only show a partial next card when more content exists. Clamp the last scroll position so the final card is fully visible.
 - **Focus** belongs to exactly one actionable element. Draw a 2 px ink separator outside the artwork and a 3 px paper ring outside that. Lift the focused card 3 px. Reserve at least 8 px above it and 5 px on other edges inside the clip. Draw the selected card last. Keep neighbors fixed.
 - **Actions** use paper fill and ink text only while focused. Unfocused actions use glass and paper text. When focus moves to a shelf, both hero buttons settle to glass. A 24 × 3 apricot line under the current tab indicates location, never controller focus.
@@ -101,8 +101,8 @@ Preserve the actual handlers in `src/browser.c`. Generate hints from the active 
 | --- | --- |
 | Top-level screens | L1 / R1 cycle Home, Browse, Search and Settings. D-pad stays in content. Circle follows the existing back behavior. |
 | Home | Left / Right choose hero action or move within a shelf. Up / Down remember each shelf's selection. Cross activates the action, resumes a Continue card or opens a poster. Square plays directly. |
-| Browse | Keep six columns. With 156 × 234 posters and 22 px gaps, start at x 117 for a centered grid. Align filters to the grid. Leave clearance above the first row for the lifted ring. Clamp incomplete last rows. |
-| Search | Keep the seven-column results layout. Show the query and one edit hint. Square edits. Use the system keyboard and preserve the built-in fallback with Square delete, Triangle clear and Options finish. Cancel restores the previous query and focus. |
+| Browse | Keep six columns. With 172 × 258 posters and 24 px gaps, start at x 64 and y 208. Align filters to the grid. Leave clearance above the first row for the lifted ring. Clamp incomplete last rows. |
+| Search | Share the six-column Browse grid and padding. Show the query and one edit hint. Square edits. Use the system keyboard and preserve the built-in fallback with Square delete, Triangle clear and Options finish. Cancel restores the previous query and focus. |
 | Series | Reuse the hero crop and left edge. Put Resume or Play first, then season selection and a vertical episode list. Align episode numbers, title and progress in stable columns. Keep the selected season visible while traversing episodes. |
 | Film | Keep the hero composition. Offer Start over only with saved progress. Give the synopsis room below the actions. Never stretch a single poster across the entire screen. |
 | Settings and Files | Use a simple list. Align values to the right. Reserve a second line for the selected setting's explanation. Mask credentials. Keep raw filenames and paths available in Files. |
@@ -111,7 +111,7 @@ On return from playback or Details, restore the previous screen, shelf, selectio
 
 ### Playback
 
-Let the picture fill the screen. On Cross show a shallow bottom fade, title, elapsed time, a thin apricot timeline and duration. Keep the subtitle region clear by moving the strip above visible subtitle bounds when needed. Keep diagnostics behind Triangle. Circle pauses and opens the menu. Never display a fictitious Cross-to-pause hint.
+Cross pauses on Play. Left and Right move among Play, CC, Audio, Settings and Exit. Cross confirms. Circle resumes from the strip or toggles a brief peek while playing. Keep the timeline fixed at the bottom and lift text and bitmap captions above it. Triangle toggles diagnostics.
 
 Preserve D-pad volume and ±10 second seeks, L1 / R1 ±10 minute seeks, Square audio and Options subtitles. On track changes show one compact label such as “Audio · French” for about 1.5 seconds. Replace an existing message in place. While seeking, update the time immediately. Avoid thumbnail extraction or backdrop work during playback.
 
@@ -119,7 +119,7 @@ Preserve D-pad volume and ±10 second seeks, L1 / R1 ±10 minute seeks, Square a
 
 1. Use local artwork first, then valid cached artwork. Online enrichment may improve a later frame. Never wait for a network response before showing a title.
 2. With a poster alone, place the intact portrait on the right of a quiet generated backdrop. With a backdrop alone, use it for the hero and a generated cover if a portrait crop would lose the subject.
-3. With neither, use `art_draw_generated` with a stable item key. Choose a muted pair such as plum/ink, pine/slate or clay/espresso. Place a single large cropped arc on the right, echoing a cinnamon swirl. Keep the title live and high contrast. Vary the palette deterministically. Never randomize on redraw.
+3. With neither, use `art_draw_generated` with a stable item key. Choose a muted pair such as plum/ink, pine/slate or clay/espresso. Use a thin accent rule and a left-aligned title on a quiet cover. Keep the title live and high contrast. Vary the palette deterministically. Never randomize on redraw.
 4. When better artwork arrives, replace it at the same bounds after navigation settles. Keep focus, scroll and text geometry stable. Skip crossfading if it requires another full-size surface.
 
 | State | Copy and action |

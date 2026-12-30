@@ -23,7 +23,7 @@
 static const char *const HELP_KEYS[] = { "D-pad left / right", "L1 / R1", "D-pad up / down", "Cross", "Circle",
                                          "Square", "OPTIONS", "Triangle" };
 static const char *const HELP_DOES[] = { "10 seconds back / forward", "10 minutes back / forward", "Volume",
-                                         "Show the overlay", "Pause, this menu", "Next audio track",
+                                         "Pause / play or select", "Peek / resume", "Next audio track",
                                          "Next subtitle", "Diagnostics line" };
 
 static const PlayerSetup SETUP = {

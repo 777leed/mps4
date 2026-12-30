@@ -1090,7 +1090,7 @@ static unsigned draw_pics(uint32_t *fb, int W, int H, double clock, int floor_y,
     return sig;
 }
 
-/* --- the overlay: what Cross brings up over the picture -------------------- */
+/* --- the overlay: timeline and transport controls -------------------- */
 
 /* Design measures at 1280x720; the overlay is measured against the 1080-line
  * reference like the rest of the player. */
@@ -1176,10 +1176,9 @@ static void video_title(const char *path, char *out, int out_size)
 
 /* The shallow bottom strip: fade, title, elapsed, apricot timeline, duration.
  * It is drawn onto a copy of the picture region first so `alpha` fades only
- * the strip, never the picture or subtitles. sub_top is the top edge of any
- * visible subtitle (pixels); the strip sits above it when needed. */
+ * the strip, never the picture or subtitles. Captions move above the strip. */
 static void draw_overlay(uint32_t *fb, int W, int H, double position, double duration,
-                         const char *title, int sub_top, int alpha)
+                         const char *title, int control, int alpha)
 {
     static uint32_t *buf;
     static size_t buf_cap;
@@ -1187,15 +1186,7 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
     if (alpha <= 0)
         return;
     int R = ui_ref(W, H), hh = overlay_height(W, H);
-    int bottom = H;
-    if (sub_top < H) {
-        int want = sub_top - ov(16, R);
-        if (want < hh + ov(8, R))
-            want = hh + ov(8, R);              /* keep the strip on screen for very tall subtitles */
-        if (want < bottom)
-            bottom = want;
-    }
-    int y0 = bottom - hh;
+    int y0 = H - hh;
     if (y0 < 0) { hh += y0; y0 = 0; }
     if (hh <= 0 || y0 + hh > H)
         return;
@@ -1250,6 +1241,25 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
         ui_text(buf, W, hh, W - mx - bw, base, font_m, b, OV_SECOND);
     }
 
+    /* The same bottom row serves the running peek and the paused controls. */
+    if (control<0) {
+        const char *hint="Cross  Pause & controls";
+        int width=ui_text_width(font_m,hint);
+        if (width<tw/2) ui_text(buf,W,hh,(W-width)/2,base,font_m,hint,OV_PAPER);
+    } else {
+        const char *actions[]={"Play","CC","Audio","Settings","Exit"};
+        int gap=ov(42,R), width=4*gap;
+        for (int i=0;i<5;i++) width+=ui_text_width(font_m,actions[i]);
+        int x=(W-width)/2;
+        for (int i=0;i<5;i++) {
+            int len=ui_text_width(font_m,actions[i]);
+            if (i==control)
+                strip_fill(buf,W,hh,x-ov(12,R),base-ov(29,R),len+ov(24,R),ov(40,R),OV_PAPER,255);
+            ui_text(buf,W,hh,x,base,font_m,actions[i],i==control ? OV_INK : OV_PAPER);
+            x+=len+gap;
+        }
+    }
+
     /* Fade the finished strip over the picture. */
     for (int row = 0; row < hh; row++) {
         const uint32_t *s = buf + (size_t)row * W;
@@ -1269,24 +1279,6 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
     }
 }
 
-/* Highest visible subtitle edge (pixels from the top), for placing the strip. */
-static int picture_top(int W, int H, double clock, double frame_aspect, int frame_w, int frame_h)
-{
-    int top = H;
-
-    pthread_mutex_lock(&P.lock);
-    for (int k = 0; k < PIC_CAP; k++) {
-        PicCue *c = &P.pics[k];
-        if (!c->index || !(clock >= c->start && clock < c->end))
-            continue;
-        if (!c->scaled || c->for_w != W || c->for_h != H)
-            pic_scale(c, W, H, frame_aspect, frame_w, frame_h);
-        if (c->scaled && c->sy < top)
-            top = c->sy;
-    }
-    pthread_mutex_unlock(&P.lock);
-    return top;
-}
 
 /* One compact message in the top-left, replaced in place. */
 static void draw_flash(uint32_t *fb, int W, int H, const char *text)
@@ -1588,7 +1580,37 @@ static int take_shot(const AVFrame *f, AVRational sar, const char *video, double
 /* Stops the film, shows the menu over `frame` (the screen as it is; NULL:
  * black) and starts the film again. Returns how long that took, in
  * microseconds: the clocks stood still meanwhile. */
-static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame)
+/* Keep one clean paused frame. Redraw the control row only on input. */
+static int timeline_pick(int W,int H,const uint32_t *pixels,
+                         const char *title,double position,double duration,int selected)
+{
+    unsigned prev=plat_pad();
+    int dirty=1;
+    while (!plat_leave()) {
+        if (plat_width()!=W || plat_height()!=H) return 0;
+        if (dirty) {
+            uint32_t *fb=plat_backbuffer();
+            memcpy(fb,pixels,(size_t)W*H*sizeof(*fb));
+            draw_overlay(fb,W,H,position,duration,title,selected,255);
+            plat_flip();
+            dirty=0;
+        }
+        plat_sleep_us(10000);
+        unsigned pad=plat_pad(), key=pad & ~prev;
+        prev=pad;
+        if (key & PAD_CIRCLE) return 0;
+        if (key & PAD_CROSS) return selected;
+        if (key & PAD_OPTIONS) return 1;
+        if (key & PAD_SQUARE) return 2;
+        if (key & (PAD_LEFT|PAD_RIGHT)) {
+            selected=(selected+((key&PAD_RIGHT)?1:4))%5;
+            dirty=1;
+        }
+    }
+    return 0;
+}
+
+static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
 {
     enum { CONTINUE, SUBTITLES, AUDIO, PICTURE_MODE, FIT_WINDOW, REPEAT, REWIND, HELP, EXIT, MAIN_COUNT };
     static const char *const PICTURE[] = { "Fit: the whole picture", "Fill: no borders, edges cut off",
@@ -1619,7 +1641,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame)
         return 0;
     if (frame) {
         memcpy(still, frame, (size_t)W * H * sizeof(*still));
-        ui_dim(still, W, H, 0, 0, W, H, 110);
+        ui_dim(still, W, H, 0, 0, W, H, 38);
     } else {
         for (size_t i = 0; i < (size_t)W * H; i++)
             still[i] = 0xFF000000u;
@@ -1630,7 +1652,13 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame)
     pthread_cond_broadcast(&P.cond);
     pthread_mutex_unlock(&P.lock);
 
+    char title[320];
+    video_title(m->shot_name,title,sizeof(title));
+    int control=0;
     for (;;) {
+        control=timeline_pick(W,H,still,title,m->shot_pos,duration,control);
+        if (!control || plat_leave()) break;
+        if (control==4 && (g_setup.menu & PLAYER_MENU_EXIT)) { m->leave=1; break; }
         const char *const names[MAIN_COUNT] = {
             [CONTINUE] = "Continue", [SUBTITLES] = "Subtitles", [AUDIO] = "Audio", [PICTURE_MODE] = "Picture",
             [FIT_WINDOW] = g_fit_window ? "Fit window: yes" : "Fit window: no",
@@ -1639,7 +1667,15 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame)
         const char *main_items[MAIN_COUNT];
         for (int i = 0; i < lines; i++)
             main_items[i] = names[line[i]];
-        int n = 0, cur = 0, pick = menu_pick(&behind, "Paused", main_items, lines, sel);
+        int n=0, cur=0, pick=0;
+        if (control==3) {
+            pick=menu_pick(&behind,"Settings",main_items,lines,sel);
+            if (pick<0) continue;
+        } else {
+            int wanted=control==1 ? SUBTITLES : AUDIO;
+            while (pick<lines && line[pick]!=wanted) pick++;
+            if (pick==lines) continue;
+        }
 
         if (plat_leave()) {                         /* the window was closed, or another video was chosen */
             m->leave = 1;
@@ -1647,7 +1683,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame)
         }
         if (pick < 0 || line[pick] == CONTINUE)     /* circle, or Continue: on with the film */
             break;
-        sel = pick;
+        if (control==3) sel = pick;
         int what = line[pick], chosen = 0;
         if (what == SUBTITLES) {
             snprintf(labels[n++], sizeof(labels[0]), "No subtitle");
@@ -1741,6 +1777,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame)
             m->leave = 1;
             break;
         }
+        if (chosen) control=0;
         if (chosen && back_to_top)                  /* one more press of cross and the film goes on */
             sel = 0;
         if (plat_leave()) {
@@ -1974,7 +2011,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         seek_goal = file_start + resume_at;
     }
     unsigned overlay_sig = 0;                       /* what was drawn over the last picture */
-    uint64_t menu_wanted = 0;                       /* when circle was pressed; 0 = not */
+    uint64_t menu_wanted = 0;                       /* when pause was requested; 0 = not */
     PauseMenu menu = { .sub_sel = &sub_sel, .have_ext = have_ext, .n_subs = n_subs, .n_audio = n_audio,
                        .sub_tracks = sub_tracks, .audio_tracks = audio_tracks, .audio_pick = -1,
                        .shot_sar = vst->sample_aspect_ratio, .shot_name = resume_name };
@@ -2038,9 +2075,9 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         }
         pad_prev = pad;
 
-        if (pressed & PAD_CROSS)                    /* Cross brings up the control strip */
-            bar_until = now + 3000000;
-        if ((pressed & PAD_CIRCLE) && !menu_wanted)
+        if (pressed & PAD_CIRCLE)
+            bar_until = now < bar_until ? 0 : now + 3000000;
+        if ((pressed & PAD_CROSS) && !menu_wanted)
             menu_wanted = now;                      /* opens over the next picture */
         if (pressed & PAD_TRIANGLE)
             show_stats = !show_stats;
@@ -2136,7 +2173,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             menu.audio_now = P.aidx_want;
             menu.shot = shown;
             menu.shot_pos = pos - file_start;
-            wall_start += pause_menu(&menu, NULL);
+            wall_start += pause_menu(&menu, NULL, duration);
             if (menu.leave)
                 break;
             pad_prev = plat_pad();
@@ -2433,15 +2470,17 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
                      secs / 3600, secs / 60 % 60, secs % 60, fps_now, st.frames_dropped,
                      conv_ms, overlay_last, last_diff * 1000.0);
         }
-        if (menu_wanted) {                          /* the menu stands on this picture, with its subtitle */
+        int floor_y = (menu_wanted || bar_visible) ? H-overlay_height(W,H)-H/60 : H;
+        int text_bottom = floor_y < H ? floor_y : H-H/20;
+        if (menu_wanted) {
             menu_wanted = 0;
             if (sub_text[0])
-                subfont_draw(fb, W, H, sub_text, H - H / 20);
-            draw_pics(fb, W, H, clock, H, scaler.aspect, scaler.src_w, scaler.src_h);
+                subfont_draw(fb,W,H,sub_text,text_bottom);
+            draw_pics(fb,W,H,clock,floor_y,scaler.aspect,scaler.src_w,scaler.src_h);
             menu.audio_now = P.aidx_want;
             menu.shot = shown;
             menu.shot_pos = pos - file_start;
-            wall_start += pause_menu(&menu, fb);
+            wall_start += pause_menu(&menu, fb, duration);
             if (menu.leave)
                 break;
             pad_prev = plat_pad();
@@ -2455,26 +2494,13 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             continue;
         }
 
-        /* Keep the subtitle region clear: the strip sits above the top edge
-         * of any text subtitle or picture subtitle visible right now. */
-        int sub_top = H;
-        if (sub_text[0]) {
-            int sb = subfont_height(W, H, sub_text);
-            int tb = H - H / 20;
-            if (tb - sb < sub_top)
-                sub_top = tb - sb;
-        }
-        int ptop = picture_top(W, H, clock, scaler.aspect, scaler.src_w, scaler.src_h);
-        if (ptop < sub_top)
-            sub_top = ptop;
-
-        draw_pics(fb, W, H, clock, H, scaler.aspect, scaler.src_w, scaler.src_h);
+        draw_pics(fb,W,H,clock,floor_y,scaler.aspect,scaler.src_w,scaler.src_h);
         double overlay_ms = 0.0;
         if (bar_on) {
             char title[320];
             video_title(resume_name, title, sizeof(title));
             uint64_t ov0 = plat_time_us();
-            draw_overlay(fb, W, H, (seeking ? seek_goal : clock) - origin, duration, title, sub_top,
+            draw_overlay(fb, W, H, (seeking ? seek_goal : clock) - origin, duration, title, -1,
                          (int)(ctl_alpha * 255.0f + 0.5f));
             overlay_ms = (double)(plat_time_us() - ov0) / 1000.0;
             overlay_total += overlay_ms;
@@ -2488,7 +2514,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         if (note_on)
             draw_flash(fb, W, H, note);
         if (sub_text[0])
-            subfont_draw(fb, W, H, sub_text, H - H / 20);
+            subfont_draw(fb, W, H, sub_text, text_bottom);
 
         plat_flip();
         st.seconds_played = clock - origin;

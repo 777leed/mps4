@@ -42,9 +42,8 @@ toolchain and FFmpeg, and is based on the playback engine of
   and offline-friendly. Local artwork always wins.
 - Original generated poster and backdrop cards for unmatched titles, with
   quiet palettes, a cropped cinnamon arc and live titles.
-- Playback controls: Cross shows a shallow bottom strip with title, elapsed
-  time, thin apricot timeline and duration, moved above visible subtitles;
-  track changes show one compact label for about 1.5 seconds. Missing files
+- Cross pauses on the timeline. Left/right selects Play, CC, Audio, Settings or Exit. Cross confirms, Circle resumes. During playback Circle peeks at the timeline. Captions move above the strip.
+- Track changes show one compact label for about 1.5 seconds. Missing files
   and playback failures show clear error screens with return/rescan actions.
 - Local-only media: no USB media access and no network shares or video
   streaming.
@@ -106,8 +105,8 @@ Use **Settings → Rescan library** after adding or removing files (the raw
 |---|---|---|
 | D-pad | Navigate rows, cards and lists | Up/down: volume; left/right: 10 seconds back/forward |
 | L1 / R1 | Switch Home, Browse, Search, Settings | 10 minutes back/forward |
-| Cross | Select, open, play, type | Show the control strip |
-| Circle | Back / up one level | Pause and open the menu |
+| Cross | Select, open, play, type | Pause, resume or select a timeline action |
+| Circle | Back / up one level | Show/hide timeline or resume from pause |
 | Square | Play selected title; edit search; delete in keyboard | Next audio track |
 | OPTIONS | Finish on-screen keyboard | Next subtitle track |
 | Triangle | Clear on-screen keyboard | Diagnostics line |
@@ -163,7 +162,7 @@ Cinnamonroll is released under the [MIT licence](LICENSE). It is a fork of
 engine in `player/` is shared upstream with PCMozi.
 
 It bundles FFmpeg (LGPL 2.1 or later), dav1d (BSD 2-Clause), stb_image
-(public domain / MIT) and Noto Sans / DejaVu fonts under their own licences.
+(public domain / MIT) and DM Sans, Space Grotesk, Noto Sans and DejaVu fonts under their own licences.
 See [docs/credits.md](docs/credits.md).
 
 Cinnamonroll is not affiliated with or endorsed by Crunchyroll, Sony

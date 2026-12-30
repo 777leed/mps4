@@ -11,7 +11,10 @@
 BLOB(font_ui_blob, FONT_UI_FILE);
 BLOB(font_sub_blob, FONT_SUB_FILE);
 
-#define FACES       2
+BLOB(body_blob, "player/fonts/DMSans_400Regular.ttf");
+BLOB(display_blob, "player/fonts/SpaceGrotesk_700Bold.ttf");
+enum { BODY_FACE=2, DISPLAY_FACE=3 };
+#define FACES       4
 #define SIZES       10          /* pixel sizes kept ready per face */
 #define MIN_PX      6
 #define MAX_PX      400
@@ -67,7 +70,8 @@ static Size *size_of(int face, int px)
     Size *s = NULL;
 
     if (f->state == 0) {
-        const uint8_t *blob = f == &g_faces[FONT_SUB] ? font_sub_blob : font_ui_blob;
+        const uint8_t *blob = f == &g_faces[FONT_SUB] ? font_sub_blob :
+            face == BODY_FACE ? body_blob : face == DISPLAY_FACE ? display_blob : font_ui_blob;
         f->state = stbtt_InitFont(&f->info, blob, stbtt_GetFontOffsetForIndex(blob, 0)) ? 1 : -1;
     }
     if (f->state < 0)
@@ -133,6 +137,11 @@ static FontGlyph *make_glyph(Face *f, Size *s, int cp)
 
 FontGlyph *font_glyph(int face, int px, int cp)
 {
+    if (face == FONT_UI) {
+        int primary = px >= 28 ? DISPLAY_FACE : BODY_FACE;
+        if (size_of(primary,px) && stbtt_FindGlyphIndex(&g_faces[primary].info,cp))
+            face = primary;
+    }
     Size *s = size_of(face, px);
     Face *f = &g_faces[face >= 0 && face < FACES ? face : 0];
 

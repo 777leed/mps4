@@ -430,11 +430,7 @@ static void draw_action_button(uint32_t *fb, int W, int H, float x, float y, flo
     float tw = uk_text_w(H, UK_T_ACTION, label);
     int play = !strncmp(label, "Play", 4) || !strncmp(label, "Resume", 6);
     float tx = x + (w - tw) * 0.5f + (play ? 10 : 0);
-    if (play)
-        for (int i = 0; i < 11; i++) {
-            float half = 7 - i * 0.6f;
-            uk_rect(fb, W, H, tx - 21 + i, y + h/2 - half, 1, half*2, fg, 255);
-        }
+    if (play) uk_play_icon(fb, W, H, tx - 16, y + h/2, 8, fg, 255);
     uk_text(fb, W, H, tx, y + h * 0.5f + 7.0f, UK_T_ACTION, label, fg);
 }
 
@@ -500,77 +496,67 @@ static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
 
     /* Three steps form the small playback mark. */
     for (int i = 0; i < 3; ++i)
-        uk_rrect(fb, W, H, 64 + 7*i, 23 + 3*i, 5, 22 - 6*i, 2, UK_APRICOT, 255);
-    uk_text(fb, W, H, 93, 42, 24, "cinnamonroll", UK_PAPER);
+        uk_rrect(fb, W, H, 64 + 7*i, 33 + 3*i, 5, 22 - 6*i, 2, UK_APRICOT, 255);
+    uk_text(fb, W, H, 93, 51, 21, "cinnamonroll", UK_PAPER);
     if (active_tab >= 0) {
         float width = 0, widths[4];
         for (int i = 0; i < 4; i++) {
-            widths[i] = uk_text_w(H, 21, tabs[i]) + 48;
+            widths[i] = uk_text_w(H, 18, tabs[i]) + 32;
             width += widths[i];
         }
         float x = (DESIGN_W - width) * 0.5f;
-        uk_rrect(fb, W, H, x - 4, 12, width + 8, 44, 22, UK_GLASS, 190);
-        uk_rrect_line(fb, W, H, x - 4, 12, width + 8, 44, 22, 1, UK_PAPER, 28);
-        for (int i = 0; i < 4; i++) {
-            if (i == active_tab)
-                uk_rrect(fb, W, H, x, 16, widths[i], 36, 18, UK_PAPER, 63);
-            uk_text(fb, W, H, x + 24, 41, 21, tabs[i],
-                    i == active_tab ? UK_PAPER : UK_SECONDARY);
+        uk_rrect(fb, W, H, x - 4, 25, width + 8, 38, 19, UK_GLASS, 190);
+        uk_rrect_line(fb, W, H, x - 4, 25, width + 8, 38, 19, 1, UK_PAPER, 28);
+        static Tween tab_x, tab_w;
+        float target = x;
+        for (int i=0;i<active_tab;i++) target += widths[i];
+        uint64_t now = plat_time_us();
+        tween_tick(&tab_x, now);
+        tween_tick(&tab_w, now);
+        tween_to(&tab_x,target,155,now);
+        tween_to(&tab_w,widths[active_tab],155,now);
+        uk_rrect(fb,W,H,tab_x.cur,29,tab_w.cur,30,15,UK_PAPER,58);
+        for (int i=0;i<4;i++) {
+            uk_text(fb,W,H,x+16,50,18,tabs[i],i==active_tab ? UK_PAPER : UK_SECONDARY);
             x += widths[i];
         }
-
-        /* L1 / R1 hints at the right edge of the navigation line. */
-        float r = 8.5f, hw = r * 1.45f;
-        float tw = uk_text_w(H, UK_T_META, "Tabs");
-        float total = hw * 2.0f + 8.0f + hw * 2.0f + 8.0f + tw;
-        float hx = DESIGN_W - 64.0f - total;
-        uk_pad_icon(fb, W, H, hx + hw, 32.0f, r, UK_BTN_L1, UK_GLASS, UK_PAPER);
-        hx += hw * 2.0f + 8.0f;
-        uk_pad_icon(fb, W, H, hx + hw, 32.0f, r, UK_BTN_R1, UK_GLASS, UK_PAPER);
-        hx += hw * 2.0f + 8.0f;
-        uk_text(fb, W, H, hx, 38.0f, UK_T_META, "Tabs", UK_QUIET);
     }
 }
 
 static void draw_footer_hints(uint32_t *fb, int W, int H, int kind)
 {
-    float x = 64.0f;
-
-    switch (kind) {
-    case 0:                                     /* detail pages */
-        uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Select");
-        uk_hint(fb, W, H, &x, UK_BTN_SQUARE, "Play");
-        uk_hint(fb, W, H, &x, UK_BTN_CIRCLE, "Back");
-        break;
-    case 1:                                     /* fallback keyboard */
-        uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Type");
-        uk_hint(fb, W, H, &x, UK_BTN_SQUARE, "Delete");
-        uk_hint(fb, W, H, &x, UK_BTN_TRIANGLE, "Clear");
-        uk_hint(fb, W, H, &x, UK_BTN_OPTIONS, "Done");
-        uk_hint(fb, W, H, &x, UK_BTN_CIRCLE, "Cancel");
-        break;
-    case 2:                                     /* files */
-        uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Open");
-        uk_hint(fb, W, H, &x, UK_BTN_SQUARE, "Refresh");
-        uk_hint(fb, W, H, &x, UK_BTN_CIRCLE,
-                B.files_cur[0] && strcmp(B.files_cur, B.files_root) != 0 ? "Up" : "Back");
-        break;
-    case 3:                                     /* home / browse */
-        uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Select");
-        uk_hint(fb, W, H, &x, UK_BTN_SQUARE, "Play");
-        break;
-    case 4:                                     /* search */
-        uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Select");
-        uk_hint(fb, W, H, &x, UK_BTN_CIRCLE, "Back");
-        break;
-    case 6:                                     /* empty library */
-        uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Rescan");
-        uk_hint(fb, W, H, &x, UK_BTN_SQUARE, "Files");
-        break;
-    default:                                    /* settings */
-        uk_hint(fb, W, H, &x, UK_BTN_CROSS, "Select");
-        uk_hint(fb, W, H, &x, UK_BTN_CIRCLE, "Back");
-        break;
+    int buttons[6], n=0;
+    const char *labels[6];
+#define HINT(key, label) do { buttons[n]=UK_BTN_##key; labels[n++]=(label); } while (0)
+    if (kind>=3) HINT(L1,"Previous tab");
+    if (kind==1) {
+        HINT(CROSS,"Type"); HINT(SQUARE,"Delete"); HINT(TRIANGLE,"Clear");
+        HINT(OPTIONS,"Done"); HINT(CIRCLE,"Cancel");
+    } else if (kind==2) {
+        HINT(CROSS,"Open"); HINT(SQUARE,"Refresh");
+        HINT(CIRCLE,strcmp(B.files_cur,B.files_root) ? "Up":"Back");
+    } else if (kind==6) {
+        HINT(CROSS,"Rescan"); HINT(SQUARE,"Files");
+    } else {
+        HINT(CROSS,"Select");
+        if (kind==0 || kind==3) HINT(SQUARE,"Play");
+        if (kind==4) HINT(SQUARE,"Edit");
+        if (kind!=3 || B.screen==SCR_BROWSE) HINT(CIRCLE,"Back");
+    }
+    if (kind>=3) HINT(R1,"Next tab");
+#undef HINT
+    float widths[6], total=0;
+    for (int i=0;i<n;i++) {
+        int shoulder=buttons[i]==UK_BTN_L1 || buttons[i]==UK_BTN_R1;
+        widths[i]=uk_text_w(H,UK_T_META,labels[i])+8+(shoulder?24.65f:17);
+        total+=widths[i];
+    }
+    uk_rect(fb,W,H,64,660,1152,1,UK_PAPER,30);
+    float left=64;
+    for (int i=0;i<n;i++) {
+        float x=left;
+        uk_hint(fb,W,H,&x,buttons[i],labels[i]);
+        left+=widths[i]+(1152-total)/(n-1);
     }
 }
 
@@ -749,7 +735,7 @@ static float home_shelf_step(int type)
 {
     if (type == HERO_TYPE)
         return 0.0f;
-    return type == CONT_TYPE ? 304.0f : 296.0f;
+    return type == CONT_TYPE ? 300.0f : 332.0f;
 }
 
 static int item_season_count_locked(const LibItem *it)
@@ -766,7 +752,7 @@ static int item_season_count_locked(const LibItem *it)
 
 /* Horizontal target: only move when the selection needs room. The viewport
  * accounts for the ring on the right and the focus margin on the left. */
-#define CONT_WIDTH 370.0f
+#define CONT_WIDTH 328.0f
 static float home_row_target(int type, int sel, int count, float cur)
 {
     if (count <= 0)
@@ -884,7 +870,7 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
                                float x, float y, float lift, int focused, double now_s)
 {
     (void)now_s;
-    float w = CONT_WIDTH, h = 208.0f, iy = y + lift;
+    float w = CONT_WIDTH, h = 184.0f, iy = y + lift;
     int image = draw_backdrop(fb, W, H, it, x, iy, w, h, UK_R_ART);
     if (image) {
         uk_gradient_v(fb, W, H, x, iy + 34, w, h - 34 - UK_R_ART, UK_INK, 0, 244);
@@ -904,9 +890,9 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
     } else {
         snprintf(sub, sizeof(sub), "%s watched", tm);
     }
-    uk_text_fit(fb, W, H, x + 20, iy + 139, 25, title, w - 40, UK_PAPER);
-    uk_text_fit(fb, W, H, x + 20, iy + 168, 18, sub, w - 40, UK_SECONDARY);
-    draw_progress(fb, W, H, x + 20, iy + 186, w - 40, 4, c->pos, c->dur);
+    uk_text_fit(fb, W, H, x + 20, iy + 115, 23, title, w - 40, UK_PAPER);
+    uk_text_fit(fb, W, H, x + 20, iy + 144, 18, sub, w - 40, UK_SECONDARY);
+    draw_progress(fb, W, H, x + 20, iy + 162, w - 40, 4, c->pos, c->dur);
     if (focused)
         draw_ring(fb, W, H, x, iy, w, h, UK_R_ART);
 }
@@ -1024,8 +1010,8 @@ static void home_draw(uint32_t *fb, int W, int H)
         int count = home_type_count_locked(type, ncont, lib, nshows, nmovies);
         int focused_row = B.home_row == r;
         float heading = head[type] - scroll;
-        float art_y = heading + 24.0f;
-        if (art_y > 664.0f || heading + 268.0f < 64.0f)
+        float art_y = heading + 30.0f;
+        if (art_y > 664.0f || heading + 280.0f < 64.0f)
             continue;
 
         uk_clip(W, H, 56, 64, 1168, 592);
@@ -1096,7 +1082,7 @@ static void home_draw(uint32_t *fb, int W, int H)
             if (selected_idx >= 0) {
                 float sel_lift = focused_row ? cur_lift : 0.0f;
                 uint32_t col = focused_row ? UK_PAPER : UK_SECONDARY;
-                uk_text_fit(fb, W, H, 64, art_y + 244.0f + sel_lift, UK_T_ACTION,
+                uk_text_fit(fb, W, H, 64, art_y + 241.0f + sel_lift, UK_T_ACTION,
                             lib->items[selected_idx].title, 900.0f, col);
             }
         }
@@ -1297,15 +1283,15 @@ static void draw_empty_library(uint32_t *fb, int W, int H)
 
 /* --- Browse -------------------------------------------------------------- */
 
-#define GRID_COLS    6
-#define GRID_CX      117.0f
-#define GRID_CY      192.0f
-#define GRID_CW      156.0f
-#define GRID_CH      234.0f
-#define GRID_GX      22.0f
-#define GRID_GY      22.0f
-#define GRID_CLIP_Y  180.0f
-#define GRID_CLIP_H  476.0f
+#define GRID_COLS 6
+#define GRID_CX 64.0f
+#define GRID_CY 208.0f
+#define GRID_CW 172.0f
+#define GRID_CH 258.0f
+#define GRID_GX 24.0f
+#define GRID_GY 28.0f
+#define GRID_CLIP_Y 188.0f
+#define GRID_CLIP_H 468.0f
 
 static float grid_scroll_target(int sel, int count)
 {
@@ -1313,7 +1299,7 @@ static float grid_scroll_target(int sel, int count)
         return 0.0f;
     int rows = (count + GRID_COLS - 1) / GRID_COLS;
     float total = rows * GRID_CH + (rows > 0 ? (rows - 1) * GRID_GY : 0.0f);
-    float maxs = total > 459.0f ? total - 459.0f : 0.0f;
+    float maxs = total > 443.0f ? total - 443.0f : 0.0f;
     float target = (float)(sel / GRID_COLS) * (GRID_CH + GRID_GY);
     return clampf(target, 0.0f, maxs);
 }
@@ -1337,16 +1323,16 @@ static void browse_draw(uint32_t *fb, int W, int H)
     library_unlock();
 
     float settle = tween_tick(&M.back_settle, now);
-    uk_text(fb, W, H, 64, 106 + settle, UK_T_PAGE, "Browse", UK_PAPER);
+    uk_text(fb, W, H, 64, 116 + settle, UK_T_PAGE, "Browse", UK_PAPER);
     char count_text[64];
     snprintf(count_text, sizeof(count_text), "%d title%s", n, n == 1 ? "" : "s");
     float cw = uk_text_w(H, UK_T_META, count_text);
-    uk_text(fb, W, H, DESIGN_W - 64 - cw, 106 + settle, UK_T_META, count_text, UK_QUIET);
+    uk_text(fb, W, H, DESIGN_W - 64 - cw, 116 + settle, UK_T_META, count_text, UK_QUIET);
 
     float cx = GRID_CX;
     for (int i = 0; i < 3; i++) {
         float w = chip_width(H, chips[i]);
-        draw_chip(fb, W, H, cx, 130.0f + settle, w, 32.0f, chips[i], i == B.browse_chip,
+        draw_chip(fb, W, H, cx, 140.0f + settle, w, 32.0f, chips[i], i == B.browse_chip,
                   B.browse_chip_focus && i == B.browse_chip);
         cx += w + 16.0f;
     }
@@ -1382,7 +1368,7 @@ static void browse_draw(uint32_t *fb, int W, int H)
                 continue;
             int col = i % GRID_COLS, row = i / GRID_COLS;
             float x = GRID_CX + col * (GRID_CW + GRID_GX);
-            float y = GRID_CY + row * (GRID_CH + GRID_GY) - scroll;
+            float y = GRID_CY + row * (GRID_CH + GRID_GY) - scroll + settle;
             int idx = list[i];
             if (idx < 0 || idx >= lib->count)
                 continue;
@@ -1477,15 +1463,15 @@ static void browse_input(unsigned pressed)
 
 /* --- Search -------------------------------------------------------------- */
 
-#define SEARCH_COLS   7
-#define SEARCH_CX     88.0f
-#define SEARCH_CY     200.0f
-#define SEARCH_CW     144.0f
-#define SEARCH_CH     216.0f
-#define SEARCH_GX     16.0f
-#define SEARCH_GY     16.0f
-#define SEARCH_CLIP_Y 188.0f
-#define SEARCH_CLIP_H 468.0f
+#define SEARCH_COLS GRID_COLS
+#define SEARCH_CX GRID_CX
+#define SEARCH_CY GRID_CY
+#define SEARCH_CW GRID_CW
+#define SEARCH_CH GRID_CH
+#define SEARCH_GX GRID_GX
+#define SEARCH_GY GRID_GY
+#define SEARCH_CLIP_Y GRID_CLIP_Y
+#define SEARCH_CLIP_H GRID_CLIP_H
 
 static float search_scroll_target(int sel, int count)
 {
@@ -1493,7 +1479,7 @@ static float search_scroll_target(int sel, int count)
         return 0.0f;
     int rows = (count + SEARCH_COLS - 1) / SEARCH_COLS;
     float total = rows * SEARCH_CH + (rows > 0 ? (rows - 1) * SEARCH_GY : 0.0f);
-    float maxs = total > 451.0f ? total - 451.0f : 0.0f;
+    float maxs = total > 443.0f ? total - 443.0f : 0.0f;
     float target = (float)(sel / SEARCH_COLS) * (SEARCH_CH + SEARCH_GY);
     return clampf(target, 0.0f, maxs);
 }
@@ -1515,14 +1501,14 @@ static void search_draw(uint32_t *fb, int W, int H)
         B.search_sel = 0;
 
     float settle = tween_tick(&M.back_settle, now);
-    uk_text(fb, W, H, 64, 106 + settle, UK_T_PAGE, "Search", UK_PAPER);
+    uk_text(fb, W, H, 64, 116 + settle, UK_T_PAGE, "Search", UK_PAPER);
     char count_text[80];
     if (B.search[0])
         snprintf(count_text, sizeof(count_text), "%d result%s", n, n == 1 ? "" : "s");
     else
         snprintf(count_text, sizeof(count_text), "%d title%s", total, total == 1 ? "" : "s");
     float cw = uk_text_w(H, UK_T_META, count_text);
-    uk_text(fb, W, H, DESIGN_W - 64 - cw, 106 + settle, UK_T_META, count_text, UK_QUIET);
+    uk_text(fb, W, H, DESIGN_W - 64 - cw, 116 + settle, UK_T_META, count_text, UK_QUIET);
 
     /* Query line: text, one caret and a single edit hint. */
     int field_focus = B.search_focus == 0;
@@ -1543,11 +1529,7 @@ static void search_draw(uint32_t *fb, int W, int H)
     uk_rrect(fb, W, H, 64.0f, 180.0f + settle, 1152.0f, field_focus ? 2.0f : 1.0f, 1.0f,
              UK_PAPER, field_focus ? 255 : 40);
 
-    float sr = 8.5f, elw = uk_text_w(H, UK_T_META, "Edit");
-    float total_hint = sr * 2.0f + 8.0f + elw;
-    float hx = DESIGN_W - 64.0f - total_hint;
-    uk_pad_icon(fb, W, H, hx + sr, 156.0f + settle, sr, UK_BTN_SQUARE, UK_PAPER, UK_INK);
-    uk_text(fb, W, H, hx + sr * 2.0f + 8.0f, 162.0f + settle, UK_T_META, "Edit", UK_QUIET);
+
 
     uint64_t token = field_focus ? focus_make(3, 0, 0, 0) : focus_make(3, 1, B.search_sel, 0);
     float cur_lift = focus_apply(token, now);
@@ -1579,7 +1561,7 @@ static void search_draw(uint32_t *fb, int W, int H)
                 continue;
             int col = i % SEARCH_COLS, row = i / SEARCH_COLS;
             float x = SEARCH_CX + col * (SEARCH_CW + SEARCH_GX);
-            float y = SEARCH_CY + row * (SEARCH_CH + SEARCH_GY) - scroll;
+            float y = SEARCH_CY + row * (SEARCH_CH + SEARCH_GY) - scroll + settle;
             int idx = list[i];
             if (idx < 0 || idx >= lib->count)
                 continue;
@@ -2230,10 +2212,10 @@ static void settings_draw(uint32_t *fb, int W, int H)
     library_unlock();
 
     float settle = tween_tick(&M.back_settle, plat_time_us());
-    uk_text(fb, W, H, 64, 106 + settle, UK_T_PAGE, "Settings", UK_PAPER);
+    uk_text(fb, W, H, 64, 116 + settle, UK_T_PAGE, "Settings", UK_PAPER);
     const char *ver = "Cinnamonroll  " APP_VERSION;
     float sw = uk_text_w(H, UK_T_META, ver);
-    uk_text(fb, W, H, DESIGN_W - 64 - sw, 106 + settle, UK_T_META, ver, UK_QUIET);
+    uk_text(fb, W, H, DESIGN_W - 64 - sw, 116 + settle, UK_T_META, ver, UK_QUIET);
 
     B.settings_sel = clampi(B.settings_sel, 0, SETTINGS_ROWS - 1);
     const char *titles[SETTINGS_ROWS] = {
@@ -2267,7 +2249,7 @@ static void settings_draw(uint32_t *fb, int W, int H)
     snprintf(val[6], sizeof(val[6]), "%s", APP_VERSION);
 
     for (int i = 0; i < SETTINGS_ROWS; i++) {
-        float y = 148.0f + i * 58.0f;
+        float y = 154.0f + i * 58.0f;
         int focused = B.settings_sel == i;
         if (focused) {
             uk_rrect(fb, W, H, 64, y, 1152, 52, UK_R_SHEET, UK_PAPER, 255);
@@ -2985,6 +2967,8 @@ int browser_pick(char *out, size_t out_size, double *start_out)
             if ((int)B.screen >= SCR_HOME && (int)B.screen <= SCR_SETTINGS) {
                 int dir = (pressed & PAD_R1) ? 1 : -1;
                 B.screen = (Screen)(((int)B.screen + dir + 4) % 4);
+                tween_set(&M.back_settle, 9.0f, now);
+                tween_to(&M.back_settle, 0.0f, 155, now);
             }
         } else {
             if ((pressed & PAD_CIRCLE) &&

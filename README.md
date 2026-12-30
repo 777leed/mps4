@@ -1,4 +1,6 @@
-## Experimental read-only NTFS USB • 0.3.4
+## Experimental read-only NTFS USB • 0.3.5
+
+This build uses native libkernel read-only device I/O on PS4. The host image tests exercise the parser through POSIX. Report the full N1/N2 hex result if the console refuses access.
 
 Connect the SSD, open **Settings → Files**, then press **Triangle**. Cross plays a video, Square scans again, Circle returns to local files. Keep the drive connected until playback stops. Resume history stays on the console. No formatting, filesystem mount, recovery, or drive writes.
 

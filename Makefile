@@ -8,8 +8,8 @@
 # See README.md and docs/building.md for how to set up the toolchain and FFmpeg.
 
 TITLE       := Cinnamonroll
-VERSION     := 0.34
-APP_VERSION := 0.3.4-ntfs
+VERSION     := 0.35
+APP_VERSION := 0.3.5-ntfs
 TITLE_ID    := CINN00001
 CONTENT_ID  := IV0000-$(TITLE_ID)_00-CINNAMONROLL0000
 

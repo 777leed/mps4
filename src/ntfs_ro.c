@@ -7,6 +7,7 @@
 #include <dirent.h>
 #ifndef PLAT_NULL_CONSOLE
 #include "osd.h"
+#include <orbis/libkernel.h>
 #define TRACE(...) osd_log(__VA_ARGS__)
 #else
 #define TRACE(...) ((void)0)
@@ -48,6 +49,38 @@ static Q le(const U *p, int n)
 static unsigned w(const U *p) { return (unsigned)le(p,2); }
 static unsigned d(const U *p) { return (unsigned)le(p,4); }
 
+/* Native PS4 descriptors stay in libkernel for their entire lifetime.
+ * Host fixtures use POSIX. Never request write access or change privileges. */
+static int disk_open(const char *path)
+{
+#ifdef PLAT_NULL_CONSOLE
+    int fd=open(path,O_RDONLY);
+    return fd<0 ? -errno : fd;
+#else
+    return sceKernelOpen(path,O_RDONLY,0);
+#endif
+}
+static void disk_close(int fd)
+{
+#ifdef PLAT_NULL_CONSOLE
+    close(fd);
+#else
+    sceKernelClose(fd);
+#endif
+}
+static ssize_t disk_read_at(int fd,U *buf,unsigned size,off_t offset)
+{
+#ifdef PLAT_NULL_CONSOLE
+    if (lseek(fd,offset,SEEK_SET)!=offset) return -errno;
+    ssize_t n=read(fd,buf,size);
+    return n<0 ? -errno : n;
+#else
+    off_t pos=sceKernelLseek(fd,offset,SEEK_SET);
+    if (pos!=offset) return pos<0 ? pos : -EIO;
+    return (ssize_t)sceKernelRead(fd,buf,size);
+#endif
+}
+
 /* USB devices can require aligned offsets and transfer lengths. */
 static int raw(Disk *s, Q off, void *dst, unsigned n)
 {
@@ -56,13 +89,9 @@ static int raw(Disk *s, Q off, void *dst, unsigned n)
     while (n) {
         unsigned skip = off % s->alignment, take = n < BLOCK-skip ? n : BLOCK-skip;
         unsigned bytes = (skip + take + s->alignment-1) & ~(s->alignment-1);
-        if (lseek(s->fd,(off_t)(off-skip),SEEK_SET)!=(off_t)(off-skip)) {
-            s->io_error=errno;
-            return 0;
-        }
-        ssize_t got=read(s->fd,s->buf,bytes);
+        ssize_t got=disk_read_at(s->fd,s->buf,bytes,(off_t)(off-skip));
         if (got < (ssize_t)(skip+take)) {
-            s->io_error=got<0 ? errno : EIO;
+            s->io_error=got<0 ? (int)got : -EIO;
             return 0;
         }
         memcpy(out,s->buf+skip,take);
@@ -197,7 +226,7 @@ static int probe(Disk *s,Q serial)
 static void release(void *handle)
 {
     Disk *s=handle;
-    if (s) { if (s->fd>=0) close(s->fd); free(s); }
+    if (s) { if (s->fd>=0) disk_close(s->fd); free(s); }
 }
 /* Only accept whole external da disks and decimal partition names.
  * Exclude da0 (internal), aliases, and unrelated device classes. */
@@ -271,14 +300,14 @@ static Disk *connect_disk(Q serial,char *err,size_t cap)
             if (seen) continue;
             snprintf(path,sizeof(path),"%s/%s",root,name);
         }
-        s->fd=open(path,O_RDONLY);
+        s->fd=disk_open(path);
         if (s->fd<0) {
-            int code=errno;
-            if (code!=ENOENT || i<count) {
-                TRACE("NTFS %s open errno=%d",path,code);
+            unsigned code=(unsigned)s->fd;
+            if (i<count || (code!=0x80020002u && code!=(unsigned)-ENOENT)) {
+                TRACE("NTFS %s open result=0x%08x",path,code);
                 if (best<0) {
                     best=0;
-                    snprintf(err,cap,"N1: Cannot open %s (errno %d).",path,code);
+                    snprintf(err,cap,"N1: Cannot open %s (0x%08x).",path,code);
                 }
             }
             continue;
@@ -291,15 +320,15 @@ static Disk *connect_disk(Q serial,char *err,size_t cap)
             s->alignment=4096;
             if (probe(s,serial)) return s;
         }
-        TRACE("NTFS %s stage=%d sector=%u errno=%d",path,s->stage,s->sector_size,s->io_error);
+        TRACE("NTFS %s stage=%d sector=%u result=0x%08x",path,s->stage,s->sector_size,s->io_error);
         if (s->stage>best) {
             best=s->stage;
-            if (best==1) snprintf(err,cap,"N2: %s opened, read failed (errno %d).",path,s->io_error);
+            if (best==1) snprintf(err,cap,"N2: %s opened, read failed (0x%08x).",path,(unsigned)s->io_error);
             if (best==2) snprintf(err,cap,"N3: %s readable. No NTFS signature found.",path);
             if (best==3) snprintf(err,cap,"N4: %s NTFS boot data unsupported. Sector %u.",path,s->sector_size);
-            if (best==4) snprintf(err,cap,"N5: %s NTFS found. Cannot load file table (errno %d).",path,s->io_error);
+            if (best==4) snprintf(err,cap,"N5: %s NTFS found. Cannot load file table (0x%08x).",path,(unsigned)s->io_error);
         }
-        close(s->fd);
+        disk_close(s->fd);
     }
     size_t used=cap ? strlen(err) : 0;
     if (summary[0] && used<cap) snprintf(err+used,cap-used," %s",summary);

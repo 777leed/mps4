@@ -1,5 +1,6 @@
 /* PS4 back end: sceVideoOut frame buffers, sceAudioOut, the controller and
  * the system's on-screen keyboard. */
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <wchar.h>

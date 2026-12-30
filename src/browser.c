@@ -426,7 +426,6 @@ static void draw_footer_hints(uint32_t *fb, int W, int H, int screen_kind)
             uk_hint(fb, W, H, &x, UK_BTN_SQUARE, "Play");
             uk_hint(fb, W, H, &x, UK_BTN_L1, "L1 / R1  Tabs");
         } else if (screen_kind == 5) {
-            uk_hint(fb, W, H, &x, UK_BTN_CIRCLE, "Back");
             uk_hint(fb, W, H, &x, UK_BTN_L1, "L1 / R1  Tabs");
         }
     }

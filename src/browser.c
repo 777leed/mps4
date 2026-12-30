@@ -572,7 +572,7 @@ static void kb_draw(uint32_t *fb, int W, int H)
         int focused = KB.row == 4 && KB.col == i;
         int active = (i == 0 && KB.caps);
         if (focused) {
-            uk_rrect(fb, W, H, x - 3, y - 3, aw + 6, ah + 6, 12, UK_BERRY, 70);
+            uk_rrect(fb, W, H, x - 3, ay - 3, aw + 6, ah + 6, 12, UK_BERRY, 70);
             uk_rrect(fb, W, H, x, ay, aw, ah, 10, UK_BERRY, 255);
         } else {
             uk_rrect(fb, W, H, x, ay, aw, ah, 10, active ? UK_BERRY_DEEP : UK_PANEL_HI, active ? 220 : 240);
@@ -796,6 +796,7 @@ static int home_rows_locked(int *rows, int ncont, int nshows, int nmovies)
 
 static int home_type_count_locked(int type, int ncont, const Library *lib, int nshows, int nmovies)
 {
+    (void)lib;
     switch (type) {
     case HERO_TYPE: return 1;
     case CONT_TYPE: return ncont;

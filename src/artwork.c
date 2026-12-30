@@ -477,6 +477,7 @@ static void draw_entry(uint32_t *fb, int W, int H, Entry *e,
 static void target_size(int W, int H, float x, float y, float w, float h, int *tw, int *th)
 {
     float s = uk_scale(H);
+    (void)W;
     int x0 = (int)lroundf(x * s), y0 = (int)lroundf(y * s);
     int x1 = (int)lroundf((x + w) * s), y1 = (int)lroundf((y + h) * s);
     *tw = x1 - x0;

@@ -209,14 +209,6 @@ static float tween_tick(Tween *t, uint64_t now)
     return t->cur;
 }
 
-/* First call with a value: initialise immediately (no entrance motion). */
-static float tween_or_init(Tween *t, float value, uint64_t now)
-{
-    if (!t->init)
-        tween_set(t, value, now);
-    return tween_tick(t, now);
-}
-
 static uint64_t focus_make(int a, int b, int c, int d)
 {
     uint64_t h = 1469598103934665603ull;
@@ -1061,6 +1053,11 @@ static void home_draw(uint32_t *fb, int W, int H)
                 type == CONT_TYPE ? "Continue Watching" : type == SHOWS_TYPE ? "Shows" : "Movies",
                 UK_PAPER);
 
+        if (nrows>2) {
+            char shelf[48];
+            snprintf(shelf,sizeof(shelf),"%d / %d",r,nrows-1);
+            uk_text(fb,W,H,1216-uk_text_w(H,16,shelf),heading,16,shelf,UK_SECONDARY);
+        }
         float off = tween_tick(&M.home_row_scroll[type], now);
         float target = home_row_target(type, B.home_sel[type], count, off);
         if (fabsf(off - target) > 0.1f) {
@@ -1084,6 +1081,7 @@ static void home_draw(uint32_t *fb, int W, int H)
                     float lift = focus_card_lift(ct, cur_lift, now);
                     draw_continue_card(fb, W, H, &cont[i], &lib->items[fi], x, art_y, lift,
                                        is_sel, now_seconds());
+                    if (focused_row && !is_sel) uk_rrect(fb,W,H,x,art_y+lift,CONT_WIDTH,156,UK_R_ART,UK_INK,48);
                 }
             }
         } else {
@@ -1106,6 +1104,7 @@ static void home_draw(uint32_t *fb, int W, int H)
                         uint64_t ct = home_focus_token(type, nth);
                         float lift = focus_card_lift(ct, cur_lift, now);
                         draw_poster_card_home(fb, W, H, it, x, art_y, lift, is_sel);
+                        if (focused_row && !is_sel) uk_rrect(fb,W,H,x,art_y+lift,132,198,UK_R_ART,UK_INK,48);
                     }
                     nth++;
                 }
@@ -1473,6 +1472,7 @@ static void browse_draw(uint32_t *fb, int W, int H)
             if (y + lift > 660.0f || y + lift + GRID_CH < 180.0f)
                 continue;
             draw_poster(fb, W, H, &lib->items[idx], x, y + lift, GRID_CW, GRID_CH, UK_R_ART);
+            if (!is_sel && !B.browse_chip_focus) uk_rrect(fb,W,H,x,y+lift,GRID_CW,GRID_CH,UK_R_ART,UK_INK,42);
             if (is_sel)
                 draw_ring(fb, W, H, x, y + lift, GRID_CW, GRID_CH, UK_R_ART);
         }
@@ -1675,6 +1675,7 @@ static void search_draw(uint32_t *fb, int W, int H)
             if (y + lift > 660.0f || y + lift + SEARCH_CH < 188.0f)
                 continue;
             draw_poster(fb, W, H, &lib->items[idx], x, y + lift, SEARCH_CW, SEARCH_CH, UK_R_ART);
+            if (!is_sel && B.search_focus==1) uk_rrect(fb,W,H,x,y+lift,SEARCH_CW,SEARCH_CH,UK_R_ART,UK_INK,42);
             if (is_sel)
                 draw_ring(fb, W, H, x, y + lift, SEARCH_CW, SEARCH_CH, UK_R_ART);
         }

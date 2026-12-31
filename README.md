@@ -20,7 +20,7 @@ I built cinnamon to watch anime on my PS4. It organizes local videos into shows 
 
 **Library** — L1 / R1 switch tabs · Cross selects · Square plays · Triangle toggles favorites in Browse or Details · Circle goes back  
 **Playback** — Cross pauses or resumes · Circle shows the timeline · Left / Right seek  
-**Paused** — Left / Right choose a control · Cross confirms
+**Paused** — Left / Right choose a control · Cross confirms · Up opens seek mode · Circle cancels seeking
 
 For episode artwork, put `S01E01-thumb.jpg` beside `S01E01.mkv` using the same filename stem.
 

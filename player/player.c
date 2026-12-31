@@ -1224,7 +1224,10 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
     if (tw < 1) { tx0 = 0; tw = W; }
     int font_t = ov(32, R), font_m = ov(27, R);
     char fitted[400];
-    ui_fit(font_t, title ? title : "", tw, fitted, sizeof(fitted));
+    const char *tip="Up  Seek";
+    int tip_w=control>=0 && duration>0 ? ui_text_width(font_m,tip) : 0;
+    if (tip_w>0) ui_text(buf,W,hh,W-mx-tip_w,hh-ov(129,R),font_m,tip,OV_SECOND);
+    ui_fit(font_t, title ? title : "", tw-tip_w-ov(24,R), fitted, sizeof(fitted));
     ui_text(buf, W, hh, tx0, hh - ov(129, R), font_t, fitted, OV_PAPER);
 
     int ty = hh - ov(94, R), th = ov(4, R);
@@ -1251,7 +1254,9 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
     }
 
     /* The same bottom row serves the running peek and the paused controls. */
-    if (control<0) {
+    if (control==-2) {
+        /* The title already shows scrub controls. */
+    } else if (control<0) {
         const char *hint="Cross  Pause & controls";
         int width=ui_text_width(font_m,hint);
         if (width<tw/2) ui_text(buf,W,hh,(W-width)/2,base,font_m,hint,OV_PAPER);
@@ -1591,23 +1596,77 @@ static int take_shot(const AVFrame *f, AVRational sar, const char *video, double
  * black) and starts the film again. Returns how long that took, in
  * microseconds: the clocks stood still meanwhile. */
 /* Keep one clean paused frame. Redraw the control row only on input. */
+/* Render thread only. Keep about six minutes of recently displayed frames.
+ * Never open another decoder or seek during D-pad navigation. */
+#define SHOTS 36
+static struct { double time; uint32_t pixels[90][160]; } shots[SHOTS];
+static int shot_count, shot_head;
+static double scrub_target;
+static void remember_frame(const uint32_t *fb,int w,int h,double t)
+{
+    if (!(t>=0) || w<160 || h<90) return;
+    if (shot_count && fabs(t-shots[(shot_head+SHOTS-1)%SHOTS].time)<9.95) return;
+    shots[shot_head].time=t;
+    for(int y=0;y<90;y++) {
+        const uint32_t *row=fb+(size_t)(y*h/90)*w;
+        for(int x=0;x<160;x++) shots[shot_head].pixels[y][x]=row[x*w/160];
+    }
+    shot_head=(shot_head+1)%SHOTS;
+    if (shot_count<SHOTS) shot_count++;
+}
+static void preview_frame(uint32_t *fb,int w,int h,double t)
+{
+    double nearest=5.1;
+    int pick=-1;
+    for(int i=0;i<shot_count;i++) {
+        double d=fabs(t-shots[i].time);
+        if (d<nearest) { nearest=d; pick=i; }
+    }
+    if (pick<0 || w<320 || h<240) return;
+    int width=w/5, height=width*9/16;
+    if(height>h/3) return;
+    for(int y=0;y<height;y++) {
+        uint32_t *row=fb+(size_t)(y+h/4)*w+(w-width)/2;
+        for(int x=0;x<width;x++) row[x]=shots[pick].pixels[y*90/height][x*160/width];
+    }
+}
+
 static int timeline_pick(int W,int H,const uint32_t *pixels,
                          const char *title,double position,double duration,int selected)
 {
     unsigned prev=plat_pad();
-    int dirty=1;
+    int dirty=1, scrub=0;
+    double cursor=position;
     while (!plat_leave()) {
         if (plat_width()!=W || plat_height()!=H) return 0;
         if (dirty) {
             uint32_t *fb=plat_backbuffer();
             memcpy(fb,pixels,(size_t)W*H*sizeof(*fb));
-            draw_overlay(fb,W,H,position,duration,title,selected,255);
+            if (scrub) preview_frame(fb,W,H,cursor);
+            draw_overlay(fb,W,H,scrub?cursor:position,duration,
+                         scrub?"Seek    /    Left or Right  10 s     Cross  Confirm     Circle  Cancel":title,
+                         scrub?-2:selected,255);
             plat_flip();
             dirty=0;
         }
         plat_sleep_us(10000);
         unsigned pad=plat_pad(), key=pad & ~prev;
         prev=pad;
+        if (scrub) {
+            if (!key) continue;
+            if (key & (PAD_CIRCLE|PAD_DOWN)) scrub=0;
+            else if (key & PAD_CROSS) { scrub_target=cursor; return 0; }
+            else if (key & (PAD_LEFT|PAD_RIGHT)) {
+                cursor+=(key&PAD_RIGHT)?10:-10;
+                if (cursor>duration-5) cursor=duration-5;
+                if (cursor<0) cursor=0;
+            }
+            dirty=1;
+            continue;
+        }
+        if ((key & PAD_UP) && duration>0 && position>=0) {
+            cursor=position; scrub=dirty=1; continue;
+        }
         if (key & PAD_CIRCLE) return 0;
         if (key & PAD_CROSS) return selected;
         if (key & PAD_OPTIONS) return 1;
@@ -1895,6 +1954,8 @@ static void resume_write(const char *name, double seconds)
 
 int player_run_from(const char *path, double max_seconds, double start_seconds, PlayerStats *stats)
 {
+    shot_count=shot_head=0;
+    scrub_target=-1;
     speed=100; want_next=0; sub_ms=audio_ms=0;
     pthread_t demux_t, video_t, audio_t;
     Scaler scaler = { 0 };
@@ -2104,6 +2165,10 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         int mouse_x = 0, mouse_y = 0, bar_x, bar_y, bar_w, bar_h;
         unsigned mouse = plat_mouse(&mouse_x, &mouse_y);
         double jump_to = NAN;
+        if (scrub_target>=0) {
+            jump_to=origin+scrub_target;
+            scrub_target=-1;
+        }
         overlay_bar(plat_width(), plat_height(), &bar_x, &bar_y, &bar_w, &bar_h);
         int on_bar = mouse_x >= bar_x && mouse_x < bar_x + bar_w &&
                      mouse_y >= bar_y - bar_h / 2 && mouse_y < bar_y + bar_h + bar_h / 2;
@@ -2518,6 +2583,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         if (st.frames_shown > 48 && fabs(diff) * 1000.0 > st.max_abs_av_diff_ms)
             st.max_abs_av_diff_ms = fabs(diff) * 1000.0;
 
+        if (!seeking) remember_frame(fb,W,H,qf.pts-file_start);
         /* Diagnostics line, refreshed once a second. */
         if (now - last_stat >= 1000000) {
             fps_now = shown_this_sec;

@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-enum { FONT_UI, FONT_SUB };     /* Noto Sans; DejaVu Sans Bold */
+enum { FONT_UI, FONT_SUB, FONT_BODY, FONT_DISPLAY, FONT_MONO };     /* Noto Sans; DejaVu Sans Bold */
 
 typedef struct {
     int      cp;

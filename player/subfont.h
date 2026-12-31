@@ -4,6 +4,7 @@
 #define SUBFONT_H
 
 #include <stdint.h>
+void subfont_size(int px720);
 
 /* Draws UTF-8 text (lines separated by '\n', long lines are wrapped),
  * centred, with its last line ending at bottom_y. */

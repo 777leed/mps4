@@ -70,6 +70,8 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats);
  * instead of using the engine's own last-position file. A negative value
  * keeps the original behaviour. The app uses this to resume each episode
  * from its own library history. */
+void player_set_next(int available);
+int player_next_requested(void);
 int player_run_from(const char *path, double max_seconds, double start_seconds, PlayerStats *stats);
 
 #endif

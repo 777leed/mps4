@@ -259,6 +259,7 @@ void uk_circle(uint32_t *fb, int W, int H, float cx, float cy, float r,
 float uk_text(uint32_t *fb, int W, int H, float x, float baseline, float px,
               const char *text, uint32_t col)
 {
+    ui_typeface(px >= 20 ? FONT_DISPLAY : px == 16 ? FONT_MONO : FONT_BODY);
     float s = uk_scale(H);
     int end = ui_text(fb, W, H, (int)lroundf(x * s), (int)lroundf(baseline * s),
                       uk_font(H, px), text, col);
@@ -267,12 +268,14 @@ float uk_text(uint32_t *fb, int W, int H, float x, float baseline, float px,
 
 float uk_text_w(int H, float px, const char *text)
 {
+    ui_typeface(px >= 20 ? FONT_DISPLAY : px == 16 ? FONT_MONO : FONT_BODY);
     return (float)ui_text_width(uk_font(H, px), text) / uk_scale(H);
 }
 
 float uk_text_fit(uint32_t *fb, int W, int H, float x, float baseline, float px,
                   const char *text, float max_w, uint32_t col)
 {
+    ui_typeface(px >= 20 ? FONT_DISPLAY : px == 16 ? FONT_MONO : FONT_BODY);
     char line[2048];
     float s = uk_scale(H);
     int fpx = uk_font(H, px);
@@ -285,6 +288,7 @@ float uk_text_fit(uint32_t *fb, int W, int H, float x, float baseline, float px,
 int uk_text_wrap(uint32_t *fb, int W, int H, float x, float baseline, float px,
                  const char *text, float max_w, int max_lines, float line_h, uint32_t col)
 {
+    ui_typeface(px >= 20 ? FONT_DISPLAY : px == 16 ? FONT_MONO : FONT_BODY);
     float s = uk_scale(H);
     int fpx = uk_font(H, px), max_px = (int)floorf(max_w * s);
     int drawn = 0, xpx = (int)lroundf(x * s), bpx = (int)lroundf(baseline * s), lhpx = uk_px(H, line_h);

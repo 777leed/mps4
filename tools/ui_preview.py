@@ -337,6 +337,7 @@ def type_keys(text, finish=True):
 # Each script starts with a wait so the first button is seen as a new press;
 # it ends with a wait so the last dumped frame shows the settled screen.
 SCENARIOS = [
+    ("25-favorites", "video","data","1500 R 500 t 400 R 350 R 1000",{}),
     ("01-home-rest", "video", "data", "1600", {}),
     ("02-home-continue", "video", "data", "1500 d 1000", {}),
     ("03-home-shows-scroll", "video", "data", "1500 d d r r r r r r r r 1000", {}),

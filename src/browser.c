@@ -1,4 +1,4 @@
-/* Cinnamonroll's library screens: Home, Browse, Search, title pages,
+/* cinnamon's library screens: Home, Browse, Search, title pages,
  * Settings and the raw Files fallback. Drawn in a 1280x720 design space with
  * uikit and artwork, following DESIGN.md. Every frame goes into the staging
  * buffer, so rounded cards, gradients and artwork blits are affordable. */
@@ -41,10 +41,10 @@
 #define ON_PAPER_SOFT 0xFF565256u
 
 typedef enum {
-    SCR_HOME = 0, SCR_BROWSE, SCR_SEARCH, SCR_SETTINGS, SCR_SHOW, SCR_MOVIE, SCR_FILES
+    SCR_HOME = 0, SCR_BROWSE, SCR_SEARCH, SCR_FAVORITES, SCR_SETTINGS, SCR_SHOW, SCR_MOVIE, SCR_FILES
 } Screen;
 
-enum { TAB_HOME = 0, TAB_BROWSE, TAB_SEARCH, TAB_SETTINGS };
+
 enum { HERO_TYPE = 0, CONT_TYPE = 1, SHOWS_TYPE = 2, MOVIES_TYPE = 3 };
 enum { KB_SEARCH = 0, KB_TMDB = 1 };
 enum { SHOW_BTN = 0, SHOW_SEASONS = 1, SHOW_EPS = 2 };
@@ -76,6 +76,8 @@ typedef struct {
     int      home_row;
     int      home_hero_btn;
     int      home_sel[4];
+    int      featured, pending, has_feature;
+    uint64_t pending_at;
 
     int      browse_chip, browse_chip_focus;
     int      browse_sel;
@@ -373,17 +375,25 @@ static int draw_backdrop(uint32_t *fb, int W, int H, const LibItem *it,
 
 /* Home/detail hero: backdrop first, then poster-only over a quiet generated
  * backdrop, then generated art alone. Never stretches a poster full-screen. */
+/* Indexed stills are preferred; check sidecars once per loaded episode. */
+static int episode_art(uint32_t *fb,int W,int H,const LibEpisode *ep,
+                       float x,float y,float w,float h,float r)
+{
+    if (!ep || !ep->still[0]) return 0;
+    return art_draw_path(fb,W,H,ep->still,x,y,w,h,r);
+}
+
 static void draw_hero_art(uint32_t *fb, int W, int H, const LibItem *it, float y)
 {
     const char *bp = item_backdrop(it);
-    if (bp && art_draw_path(fb, W, H, bp, 0, y, DESIGN_W, 420, 0))
+    if (bp && art_draw_path(fb, W, H, bp, 0, y, DESIGN_W, 600, 0))
         return;
 
     art_draw_generated(fb, W, H, item_key(it), it->title, it->kind, 1,
-                       0, y, DESIGN_W, 420, 0);
+                       0, y, DESIGN_W, 600, 0);
     const char *pp = item_poster(it);
     if (pp) {
-        float pw = 240.0f, ph = 360.0f, px = DESIGN_W - 64.0f - pw, py = y + 30.0f;
+        float pw = 184.0f, ph = 276.0f, px = DESIGN_W - 64.0f - pw, py = y + 84.0f;
         if (art_draw_path(fb, W, H, pp, px, py, pw, ph, UK_R_ART)) {
             uk_rrect_line(fb, W, H, px, py, pw, ph, UK_R_ART, 1.0f, UK_PAPER, UK_EDGE_A);
         }
@@ -393,10 +403,10 @@ static void draw_hero_art(uint32_t *fb, int W, int H, const LibItem *it, float y
 static void draw_hero_fades(uint32_t *fb, int W, int H, float y)
 {
     /* Top fade, left scrim held bright-safe through x 500, bottom floor. */
-    uk_gradient_v(fb, W, H, 0, y, DESIGN_W, 100, UK_INK, 190, 0);
-    uk_gradient_h(fb, W, H, 0, y, 500, 420, UK_INK, 240, 185);
-    uk_gradient_h(fb, W, H, 500, y, 320, 420, UK_INK, 185, 0);
-    uk_gradient_v(fb, W, H, 0, y + 190, DESIGN_W, 230, UK_INK, 0, 255);
+    uk_gradient_v(fb, W, H, 0, y, DESIGN_W, 148, UK_INK, 220, 0);
+    uk_gradient_h(fb, W, H, 0, y, 500, 600, UK_INK, 215, 175);
+    uk_gradient_h(fb, W, H, 500, y, 360, 600, UK_INK, 175, 0);
+    uk_gradient_v(fb, W, H, 0, y + 225, DESIGN_W, 375, UK_INK, 0, 255);
 }
 
 /* --- shared controls ----------------------------------------------------- */
@@ -477,13 +487,24 @@ static void draw_progress(uint32_t *fb, int W, int H, float x, float y, float w,
     draw_progress_col(fb, W, H, x, y, w, h, pos, dur, UK_INK, 170, UK_APRICOT);
 }
 
+static void draw_gear(uint32_t *fb,int W,int H,int active)
+{
+    uint32_t col=active ? 0xFFD4884Au : UK_PAPER;
+    for (int i=0;i<8;i++) {
+        float a=i*0.78539816f;
+        uk_circle(fb,W,H,74+8*cosf(a),44+8*sinf(a),2.25f,col,255);
+    }
+    uk_circle(fb,W,H,74,44,8,col,255);
+    uk_circle(fb,W,H,74,44,4,UK_INK,255);
+}
+
 static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
 {
-    static const char *tabs[] = { "Home", "Browse", "Search", "Settings" };
+    static const char *tabs[] = { "Home", "Browse", "Search", "Favorites" };
     float solid = 0.0f;
 
     if (B.screen == SCR_HOME) {
-        solid = clampf(M.home_scroll.cur / 120.0f, 0.0f, 1.0f);
+        solid = 0;
     } else if (active_tab >= 0 || B.screen == SCR_FILES) {
         solid = 1.0f;
     }
@@ -494,33 +515,33 @@ static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
         uk_gradient_v(fb, W, H, 0, 64, DESIGN_W, 48, UK_INK, a, 0);
     }
 
-    /* Three steps form the small playback mark. */
-    for (int i = 0; i < 3; ++i)
-        uk_rrect(fb, W, H, 64 + 7*i, 33 + 3*i, 5, 22 - 6*i, 2, UK_APRICOT, 255);
-    uk_text(fb, W, H, 93, 51, 21, "cinnamonroll", UK_PAPER);
-    if (active_tab >= 0) {
-        float width = 0, widths[4];
-        for (int i = 0; i < 4; i++) {
-            widths[i] = uk_text_w(H, 18, tabs[i]) + 32;
-            width += widths[i];
-        }
-        float x = (DESIGN_W - width) * 0.5f;
-        uk_rrect(fb, W, H, x - 4, 25, width + 8, 38, 19, UK_GLASS, 190);
-        uk_rrect_line(fb, W, H, x - 4, 25, width + 8, 38, 19, 1, UK_PAPER, 28);
-        static Tween tab_x, tab_w;
-        float target = x;
-        for (int i=0;i<active_tab;i++) target += widths[i];
-        uint64_t now = plat_time_us();
-        tween_tick(&tab_x, now);
-        tween_tick(&tab_w, now);
-        tween_to(&tab_x,target,155,now);
-        tween_to(&tab_w,widths[active_tab],155,now);
-        uk_rrect(fb,W,H,tab_x.cur,29,tab_w.cur,30,15,UK_PAPER,58);
-        for (int i=0;i<4;i++) {
-            uk_text(fb,W,H,x+16,50,18,tabs[i],i==active_tab ? UK_PAPER : UK_SECONDARY);
-            x += widths[i];
-        }
+    if (active_tab>=0) draw_gear(fb,W,H,active_tab==SCR_SETTINGS);
+    float start=active_tab>=0 ? 103 : 64;
+    uk_text(fb,W,H,start,52,24,"cinnamon",UK_PAPER);
+    /* Repaint just the dot of the i in the wordmark. */
+    float ix=start+uk_text_w(H,24,"c");
+    uk_clip(W,H,ix,28,uk_text_w(H,24,"i"),10);
+    uk_text(fb,W,H,ix,52,24,"i",0xFFD4884Au);
+    uk_clip_reset();
+    if (active_tab<0) return;
+    float width=0, widths[4];
+    for (int i=0;i<4;i++) {
+        widths[i]=uk_text_w(H,16,tabs[i]);
+        width+=widths[i];
     }
+    float x=(DESIGN_W-width-3*56)*0.5f;
+    static Tween tab_x,tab_w;
+    uint64_t now=plat_time_us();
+    for (int i=0;i<4;i++) {
+        if (i==active_tab) {
+            tween_to(&tab_x,x,155,now);
+            tween_to(&tab_w,widths[i],155,now);
+        }
+        uk_text(fb,W,H,x,50,16,tabs[i],i==active_tab?UK_PAPER:UK_SECONDARY);
+        x+=widths[i]+56;
+    }
+    if (active_tab<4)
+        uk_rrect(fb,W,H,tween_tick(&tab_x,now),57,tween_tick(&tab_w,now),2,1,UK_PAPER,255);
 }
 
 static void draw_footer_hints(uint32_t *fb, int W, int H, int kind)
@@ -541,7 +562,8 @@ static void draw_footer_hints(uint32_t *fb, int W, int H, int kind)
         HINT(CROSS,"Select");
         if (kind==0 || kind==3) HINT(SQUARE,"Play");
         if (kind==4) HINT(SQUARE,"Edit");
-        if (kind!=3 || B.screen==SCR_BROWSE) HINT(CIRCLE,"Back");
+        if (kind==0 || B.screen==SCR_BROWSE || B.screen==SCR_FAVORITES) HINT(TRIANGLE,"Favorite");
+        if (kind!=3 || B.screen==SCR_BROWSE || B.screen==SCR_FAVORITES) HINT(CIRCLE,"Back");
     }
     if (kind>=3) HINT(R1,"Next tab");
 #undef HINT
@@ -752,12 +774,12 @@ static int item_season_count_locked(const LibItem *it)
 
 /* Horizontal target: only move when the selection needs room. The viewport
  * accounts for the ring on the right and the focus margin on the left. */
-#define CONT_WIDTH 328.0f
+#define CONT_WIDTH 276.0f
 static float home_row_target(int type, int sel, int count, float cur)
 {
     if (count <= 0)
         return 0.0f;
-    float cw = type == CONT_TYPE ? CONT_WIDTH : 144.0f;
+    float cw = type == CONT_TYPE ? CONT_WIDTH : 132.0f;
     float pitch = cw + 16.0f;
     float total = count * cw + (count - 1) * 16.0f;
     float avail = 1147.0f;
@@ -870,8 +892,9 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
                                float x, float y, float lift, int focused, double now_s)
 {
     (void)now_s;
-    float w = CONT_WIDTH, h = 184.0f, iy = y + lift;
-    int image = draw_backdrop(fb, W, H, it, x, iy, w, h, UK_R_ART);
+    float w = CONT_WIDTH, h = 156.0f, iy = y + lift;
+    int image = (it->kind==LIB_SHOW && c->ep>=0 && c->ep<it->n_eps &&
+                 episode_art(fb,W,H,&it->eps[c->ep],x,iy,w,h,UK_R_ART)) || draw_backdrop(fb, W, H, it, x, iy, w, h, UK_R_ART);
     if (image) {
         uk_gradient_v(fb, W, H, x, iy + 34, w, h - 34 - UK_R_ART, UK_INK, 0, 244);
         uk_rect(fb, W, H, x, iy + h - UK_R_ART, w, UK_R_ART, UK_INK, 244);
@@ -890,9 +913,9 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
     } else {
         snprintf(sub, sizeof(sub), "%s watched", tm);
     }
-    uk_text_fit(fb, W, H, x + 20, iy + 115, 23, title, w - 40, UK_PAPER);
-    uk_text_fit(fb, W, H, x + 20, iy + 144, 18, sub, w - 40, UK_SECONDARY);
-    draw_progress(fb, W, H, x + 20, iy + 162, w - 40, 4, c->pos, c->dur);
+    uk_text_fit(fb, W, H, x + 20, iy + 92, 20, title, w - 40, UK_PAPER);
+    uk_text_fit(fb, W, H, x + 20, iy + 118, 16, sub, w - 40, UK_SECONDARY);
+    draw_progress(fb, W, H, x + 20, iy + 136, w - 40, 4, c->pos, c->dur);
     if (focused)
         draw_ring(fb, W, H, x, iy, w, h, UK_R_ART);
 }
@@ -900,7 +923,7 @@ static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, co
 static void draw_poster_card_home(uint32_t *fb, int W, int H, const LibItem *it,
                                   float x, float y, float lift, int focused)
 {
-    float w = 144.0f, h = 216.0f, iy = y + lift;
+    float w = 132.0f, h = 198.0f, iy = y + lift;
     draw_poster(fb, W, H, it, x, iy, w, h, UK_R_ART);
     if (focused)
         draw_ring(fb, W, H, x, iy, w, h, UK_R_ART);
@@ -932,15 +955,15 @@ static void home_draw(uint32_t *fb, int W, int H)
         B.home_sel[type] = clampi(B.home_sel[type], 0, count > 0 ? count - 1 : 0);
     }
 
-    float head[4] = { 380.0f, 380.0f, 380.0f, 380.0f };
-    float y = 380.0f;
+    float head[4] = { 395.0f, 395.0f, 395.0f, 395.0f };
+    float y = 395.0f;
     for (int r = 0; r < nrows; r++) {
         int type = rows[r];
         head[type] = y;
         y += home_shelf_step(type);
     }
-    float max_scroll = nrows > 0 ? head[rows[nrows - 1]] - 380.0f : 0.0f;
-    float scroll_target = B.home_row == 0 ? 0.0f : head[rows[B.home_row]] - 380.0f;
+    float max_scroll = nrows > 0 ? head[rows[nrows - 1]] - 395.0f : 0.0f;
+    float scroll_target = B.home_row == 0 ? 0.0f : head[rows[B.home_row]] - 395.0f;
     scroll_target = clampf(scroll_target, 0.0f, max_scroll);
     tween_to(&M.home_scroll, scroll_target, 175.0f, now);
     float scroll = tween_tick(&M.home_scroll, now);
@@ -959,7 +982,24 @@ static void home_draw(uint32_t *fb, int W, int H)
         }
     }
 
-    int hero_idx = ncont > 0 && cont[0].item >= 0 && cont[0].item < total ? cont[0].item : 0;
+    int wanted=ncont && cont[0].item>=0 ? cont[0].item : 0;
+    int active=rows[B.home_row];
+    if (active==CONT_TYPE) wanted=cont[B.home_sel[active]].item;
+    if (active==SHOWS_TYPE || active==MOVIES_TYPE) {
+        int kind=active==SHOWS_TYPE?LIB_SHOW:LIB_MOVIE, left=B.home_sel[active];
+        for (int i=0;i<total;i++) if (lib->items[i].kind==kind && left--==0) { wanted=i; break; }
+    }
+    wanted=clampi(wanted,0,total-1);
+    if (!B.has_feature || B.featured>=total) {
+        B.has_feature=1; B.featured=B.pending=wanted; B.pending_at=now;
+    }
+    if (active!=HERO_TYPE && wanted!=B.pending) {
+        B.pending=wanted; B.pending_at=now;
+    }
+    if (B.pending>=0 && B.pending<total &&
+        (active==HERO_TYPE || motion_reduced() || now-B.pending_at>=220000))
+        B.featured=B.pending;
+    int hero_idx=B.featured;
     LibItem *hi = &lib->items[hero_idx];
 
     uint64_t token;
@@ -972,7 +1012,7 @@ static void home_draw(uint32_t *fb, int W, int H)
     float cur_lift = focus_apply(token, now);
 
     /* Backdrop, fades and copy move together; header stays fixed. */
-    float hy = -scroll;
+    float hy = 0;
     draw_hero_art(fb, W, H, hi, hy);
     draw_hero_fades(fb, W, H, hy);
 
@@ -985,22 +1025,22 @@ static void home_draw(uint32_t *fb, int W, int H)
 
     float cob = hy + settle;
     uk_clip(W, H, 0, 64, DESIGN_W, 596);
-    uk_text(fb, W, H, 64, 102.0f + cob, 18, context, UK_APRICOT);
-    uk_text_wrap(fb, W, H, 64, 165.0f + cob, UK_T_HERO, hi->title, 600.0f, 2, 56.0f, UK_PAPER);
+    uk_text(fb, W, H, 64, 125.0f + cob, 16, context, UK_APRICOT);
+    uk_text_wrap(fb, W, H, 64, 181.0f + cob, UK_T_HERO, hi->title, 600.0f, 2, 56.0f, UK_PAPER);
 
-    float meta_base = two_line ? 254.0f : 198.0f;
+    float meta_base = two_line ? 265.0f : 211.0f;
     if (meta[0])
-        uk_text_fit(fb, W, H, 64, meta_base + cob, 18, meta, 560.0f, UK_SECONDARY);
+        uk_text_fit(fb, W, H, 64, meta_base + cob, 16, meta, 560.0f, UK_SECONDARY);
 
     const char *overview = hero_overview_text(hi);
     if (!two_line && overview)
-        uk_text_wrap(fb, W, H, 64, 228.0f + cob, UK_T_BODY, overview, 560.0f, 2, 24.0f, UK_SECONDARY);
+        uk_text_wrap(fb, W, H, 64, 239.0f + cob, UK_T_BODY, overview, 560.0f, 2, 24.0f, UK_SECONDARY);
 
     float aw1 = action_width(H, primary), aw2 = action_width(H, "Details");
-    float ay = 276.0f + cob;
-    draw_action_button(fb, W, H, 64, ay, aw1, 48.0f, primary,
+    float ay = 292.0f + cob;
+    draw_action_button(fb, W, H, 64, ay, aw1, 44.0f, primary,
                        B.home_row == 0 && B.home_hero_btn == 0);
-    draw_action_button(fb, W, H, 64 + aw1 + 16.0f, ay, aw2, 48.0f, "Details",
+    draw_action_button(fb, W, H, 64 + aw1 + 16.0f, ay, aw2, 44.0f, "Details",
                        B.home_row == 0 && B.home_hero_btn == 1);
     uk_clip_reset();
 
@@ -1009,13 +1049,15 @@ static void home_draw(uint32_t *fb, int W, int H)
         int type = rows[r];
         int count = home_type_count_locked(type, ncont, lib, nshows, nmovies);
         int focused_row = B.home_row == r;
-        float heading = head[type] - scroll;
-        float art_y = heading + 30.0f;
+        int shown_row=B.home_row>0?B.home_row:1;
+        if (r!=shown_row) continue;
+        float heading=395.0f+clampf(head[type]-scroll-395.0f,-10,10);
+        float art_y = heading + 24.0f;
         if (art_y > 664.0f || heading + 280.0f < 64.0f)
             continue;
 
-        uk_clip(W, H, 56, 64, 1168, 592);
-        uk_text(fb, W, H, 64, heading, 29.0f,
+        uk_clip(W, H, 54, 344, 1172, 314);
+        uk_text(fb, W, H, 64, heading, 23.0f,
                 type == CONT_TYPE ? "Continue Watching" : type == SHOWS_TYPE ? "Shows" : "Movies",
                 UK_PAPER);
 
@@ -1054,13 +1096,13 @@ static void home_draw(uint32_t *fb, int W, int H)
                     LibItem *it = &lib->items[k];
                     if (it->kind != kind)
                         continue;
-                    int is_sel = nth == sel;
+                    int is_sel = focused_row && nth == sel;
                     if ((pass == 0) == is_sel) {
                         nth++;
                         continue;
                     }
-                    float x = 64.0f + nth * 160.0f - off;
-                    if (x <= 1224.0f && x + 144.0f >= 48.0f) {
+                    float x = 64.0f + nth * 148.0f - off;
+                    if (x <= 1224.0f && x + 132.0f >= 48.0f) {
                         uint64_t ct = home_focus_token(type, nth);
                         float lift = focus_card_lift(ct, cur_lift, now);
                         draw_poster_card_home(fb, W, H, it, x, art_y, lift, is_sel);
@@ -1079,10 +1121,10 @@ static void home_draw(uint32_t *fb, int W, int H)
                 }
                 nth++;
             }
-            if (selected_idx >= 0) {
+            if (selected_idx >= 0 && focused_row) {
                 float sel_lift = focused_row ? cur_lift : 0.0f;
                 uint32_t col = focused_row ? UK_PAPER : UK_SECONDARY;
-                uk_text_fit(fb, W, H, 64, art_y + 241.0f + sel_lift, UK_T_ACTION,
+                uk_text_fit(fb, W, H, 64, art_y + 222.0f + sel_lift, UK_T_ACTION,
                             lib->items[selected_idx].title, 900.0f, col);
             }
         }
@@ -1102,7 +1144,8 @@ static void home_input(unsigned pressed)
     if (lib->count == 0) {
         library_unlock();
         if (pressed & PAD_CROSS) {
-            library_scan();
+            B.has_feature=0;
+        library_scan();
             online_kick();
             art_cache_clear();
             toast("Library rescanned");
@@ -1141,7 +1184,7 @@ static void home_input(unsigned pressed)
         }
     } else if (pressed & PAD_SQUARE) {
         if (type == HERO_TYPE || type == CONT_TYPE) {
-            int hero_idx = ncont > 0 && cont[0].item >= 0 && cont[0].item < lib->count ? cont[0].item : 0;
+            int hero_idx = clampi(B.featured,0,lib->count-1);
             if (type == CONT_TYPE && ncont > 0) {
                 int si = clampi(B.home_sel[CONT_TYPE], 0, ncont - 1);
                 play_path(cont[si].path, cont[si].pos);
@@ -1170,7 +1213,7 @@ static void home_input(unsigned pressed)
         library_unlock();
         return;
     } else if (pressed & PAD_CROSS) {
-        int hero_idx = ncont > 0 && cont[0].item >= 0 && cont[0].item < lib->count ? cont[0].item : 0;
+        int hero_idx = clampi(B.featured,0,lib->count-1);
         if (type == HERO_TYPE) {
             if (B.home_hero_btn == 0) {
                 play_hero_locked(hero_idx);
@@ -1237,12 +1280,65 @@ static int contains_ci(const char *hay, const char *needle)
     return 0;
 }
 
+/* Durable favorites use the original path, independent of metadata refreshes. */
+#define FAV_LIMIT 1024
+static char favorites[FAV_LIMIT][PATH_LEN+8];
+static int favorite_count;
+static int favorite_index(const LibItem *it)
+{
+    char key[PATH_LEN+8];
+    item_identity(it,key,sizeof(key));
+    for (int i=0;i<favorite_count;i++) if (!strcmp(key,favorites[i])) return i;
+    return -1;
+}
+
+static void load_favorites(void)
+{
+    char path[1400], line[PATH_LEN+16];
+    snprintf(path,sizeof(path),"%sfavorites.txt",plat_data_dir());
+    FILE *f=fopen(path,"r");
+    favorite_count=0;
+    if (!f) return;
+    while (favorite_count<FAV_LIMIT && fgets(line,sizeof(line),f)) {
+        line[strcspn(line,"\r\n")]=0;
+        if (*line && strlen(line)<sizeof(favorites[0])) strcpy(favorites[favorite_count++],line);
+    }
+    fclose(f);
+}
+
+static void toggle_favorite(int idx)
+{
+    char key[PATH_LEN+8], path[1400], temp[1420];
+    library_lock();
+    Library *lib=library_get();
+    if (idx<0 || idx>=lib->count) { library_unlock(); return; }
+    int old=favorite_index(&lib->items[idx]);
+    item_identity(&lib->items[idx],key,sizeof(key));
+    library_unlock();
+    if (strpbrk(key,"\r\n") || (old<0 && favorite_count>=FAV_LIMIT)) {
+        toast("Cannot add this favorite"); return;
+    }
+    snprintf(path,sizeof(path),"%sfavorites.txt",plat_data_dir());
+    snprintf(temp,sizeof(temp),"%s.tmp",path);
+    FILE *f=fopen(temp,"w");
+    if (!f) { toast("Cannot save favorites"); return; }
+    for (int i=0;i<favorite_count;i++) if (i!=old) fprintf(f,"%s\n",favorites[i]);
+    if (old<0) fprintf(f,"%s\n",key);
+    int failed=ferror(f);
+    if (fclose(f) || failed || rename(temp,path)) {
+        remove(temp); toast("Cannot save favorites"); return;
+    }
+    load_favorites();
+    toast(old<0?"Added to favorites":"Removed from favorites");
+}
+
 static int build_filtered_locked(int filter, int *out, int max)
 {
     const Library *lib = library_get();
     int n = 0;
     for (int i = 0; i < lib->count && n < max; i++) {
         int kind = lib->items[i].kind;
+        if (B.screen==SCR_FAVORITES && favorite_index(&lib->items[i])<0) continue;
         if (filter == 1 && kind != LIB_SHOW) continue;
         if (filter == 2 && kind != LIB_MOVIE) continue;
         out[n++] = i;
@@ -1283,13 +1379,13 @@ static void draw_empty_library(uint32_t *fb, int W, int H)
 
 /* --- Browse -------------------------------------------------------------- */
 
-#define GRID_COLS 6
+#define GRID_COLS 8
 #define GRID_CX 64.0f
 #define GRID_CY 208.0f
-#define GRID_CW 172.0f
-#define GRID_CH 258.0f
-#define GRID_GX 24.0f
-#define GRID_GY 28.0f
+#define GRID_CW 130.0f
+#define GRID_CH 195.0f
+#define GRID_GX 16.0f
+#define GRID_GY 24.0f
 #define GRID_CLIP_Y 188.0f
 #define GRID_CLIP_H 468.0f
 
@@ -1323,7 +1419,7 @@ static void browse_draw(uint32_t *fb, int W, int H)
     library_unlock();
 
     float settle = tween_tick(&M.back_settle, now);
-    uk_text(fb, W, H, 64, 116 + settle, UK_T_PAGE, "Browse", UK_PAPER);
+    uk_text(fb, W, H, 64, 116 + settle, UK_T_PAGE, B.screen==SCR_FAVORITES?"Favorites":"Browse", UK_PAPER);
     char count_text[64];
     snprintf(count_text, sizeof(count_text), "%d title%s", n, n == 1 ? "" : "s");
     float cw = uk_text_w(H, UK_T_META, count_text);
@@ -1348,7 +1444,7 @@ static void browse_draw(uint32_t *fb, int W, int H)
     float cur_lift = focus_apply(token, now);
 
     if (n == 0) {
-        const char *msg = B.browse_chip == 1 ? "No series in your library." : "No films in your library.";
+        const char *msg = B.screen==SCR_FAVORITES ? "No favorites here. Press Triangle on a title in Browse." : B.browse_chip == 1 ? "No series in your library." : "No films in your library.";
         uk_text(fb, W, H, 64, 300, UK_T_PAGE, msg, UK_PAPER);
         uk_text(fb, W, H, 64, 340, UK_T_BODY, "Choose another filter above.", UK_SECONDARY);
         return;
@@ -1387,6 +1483,14 @@ static void browse_draw(uint32_t *fb, int W, int H)
 
 static void browse_input(unsigned pressed)
 {
+    if ((pressed & PAD_TRIANGLE) && !B.browse_chip_focus) {
+        int ids[MAX_LIST];
+        library_lock();
+        int count=build_filtered_locked(B.browse_chip,ids,MAX_LIST);
+        library_unlock();
+        if (B.browse_sel>=0 && B.browse_sel<count) toggle_favorite(ids[B.browse_sel]);
+        return;
+    }
     if (!(pressed & (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_CROSS | PAD_SQUARE)))
         return;
     int list[MAX_LIST];
@@ -1396,7 +1500,8 @@ static void browse_input(unsigned pressed)
     library_unlock();
     if (total == 0) {
         if (pressed & PAD_CROSS) {
-            library_scan();
+            B.has_feature=0;
+        library_scan();
             online_kick();
             art_cache_clear();
             toast("Library rescanned");
@@ -1421,8 +1526,8 @@ static void browse_input(unsigned pressed)
         if (B.browse_chip_focus) {
             if (n > 0)
                 B.browse_chip_focus = 0;
-        } else if (B.browse_sel + GRID_COLS < n) {
-            B.browse_sel += GRID_COLS;
+        } else if ((B.browse_sel/GRID_COLS+1)*GRID_COLS < n) {
+            B.browse_sel = clampi(B.browse_sel+GRID_COLS,0,n-1);
         }
     } else if (pressed & (PAD_LEFT | PAD_RIGHT)) {
         int dir = (pressed & PAD_RIGHT) ? 1 : -1;
@@ -1589,7 +1694,8 @@ static void search_input(unsigned pressed)
     library_unlock();
     if (total == 0) {
         if (pressed & PAD_CROSS) {
-            library_scan();
+            B.has_feature=0;
+        library_scan();
             online_kick();
             art_cache_clear();
             toast("Library rescanned");
@@ -1613,8 +1719,8 @@ static void search_input(unsigned pressed)
     } else if (pressed & PAD_DOWN) {
         if (B.search_focus == 0 && n > 0)
             B.search_focus = 1;
-        else if (B.search_focus == 1 && B.search_sel + SEARCH_COLS < n)
-            B.search_sel += SEARCH_COLS;
+        else if (B.search_focus == 1 && (B.search_sel/SEARCH_COLS+1)*SEARCH_COLS < n)
+            B.search_sel=clampi(B.search_sel+SEARCH_COLS,0,n-1);
     } else if (pressed & (PAD_LEFT | PAD_RIGHT)) {
         if (B.search_focus == 1 && n > 0) {
             int dir = (pressed & PAD_RIGHT) ? 1 : -1;
@@ -1942,8 +2048,9 @@ static void show_draw(uint32_t *fb, int W, int H)
             uint32_t c_meta = focused ? ON_PAPER_SOFT : UK_QUIET;
             char num[40];
             snprintf(num, sizeof(num), "S%d E%d", ep->season, ep->episode);
-            uk_text(fb, W, H, 88.0f, ry + 32.0f, UK_T_META, num, c_num);
-            uk_text_fit(fb, W, H, 168.0f, ry + 33.0f, UK_T_BODY, ep->title, 756.0f, c_title);
+            int has_still=episode_art(fb,W,H,ep,78,ry+5,70,40,5);
+            uk_text(fb, W, H, has_still?162:88, ry + 32.0f, UK_T_META, num, c_num);
+            uk_text_fit(fb, W, H, has_still?258:184, ry + 33.0f, UK_T_BODY, ep->title, 660.0f, c_title);
 
             if (h && h->finished) {
                 const char *wt = "Watched";
@@ -2213,7 +2320,7 @@ static void settings_draw(uint32_t *fb, int W, int H)
 
     float settle = tween_tick(&M.back_settle, plat_time_us());
     uk_text(fb, W, H, 64, 116 + settle, UK_T_PAGE, "Settings", UK_PAPER);
-    const char *ver = "Cinnamonroll  " APP_VERSION;
+    const char *ver = "cinnamon  " APP_VERSION;
     float sw = uk_text_w(H, UK_T_META, ver);
     uk_text(fb, W, H, DESIGN_W - 64 - sw, 116 + settle, UK_T_META, ver, UK_QUIET);
 
@@ -2225,7 +2332,7 @@ static void settings_draw(uint32_t *fb, int W, int H)
         "Rescan library",
         "Clear watch history",
         "Files (raw browser)",
-        "About Cinnamonroll"
+        "About cinnamon"
     };
     char sub[SETTINGS_ROWS][180];
     char val[SETTINGS_ROWS][48];
@@ -2312,6 +2419,7 @@ static void settings_activate(int row)
         }
         break;
     case 3:
+        B.has_feature=0;
         library_scan();
         art_cache_clear();
         online_kick();
@@ -2334,7 +2442,7 @@ static void settings_activate(int row)
         open_files();
         break;
     default:
-        toast("Cinnamonroll " APP_VERSION " - local-first and cozy by design");
+        toast("cinnamon " APP_VERSION "");
         break;
     }
 }
@@ -2649,7 +2757,7 @@ static void kb_draw(uint32_t *fb, int W, int H)
 
     float key_w = 72.0f, key_h = 44.0f, gap = 10.0f;
     float gx = (DESIGN_W - (10 * key_w + 9 * gap)) * 0.5f;
-    float gy = py + 132.0f;
+    float gy = py + 144.0f;
     for (int r = 0; r < 4; r++) {
         for (int c = 0; c < 10; c++) {
             float x = gx + c * (key_w + gap), y = gy + r * 54.0f;
@@ -2843,6 +2951,7 @@ static void render_frame(double dt)
     backdrop_draw(fb, W, H);
     switch (B.screen) {
     case SCR_HOME:     home_draw(fb, W, H); break;
+    case SCR_FAVORITES:
     case SCR_BROWSE:   browse_draw(fb, W, H); break;
     case SCR_SEARCH:   search_draw(fb, W, H); break;
     case SCR_SETTINGS: settings_draw(fb, W, H); break;
@@ -2867,7 +2976,7 @@ static void render_frame(double dt)
             kind = 2;
         else if (B.screen == SCR_SETTINGS)
             kind = 5;
-        else if (B.screen == SCR_HOME || B.screen == SCR_BROWSE || B.screen == SCR_SEARCH) {
+        else if (B.screen == SCR_HOME || B.screen == SCR_FAVORITES || B.screen == SCR_BROWSE || B.screen == SCR_SEARCH) {
             int empty;
             library_lock();
             empty = library_get()->count == 0;
@@ -2905,6 +3014,7 @@ static void ensure_init(void)
     plat_video_size(pw, ph);
     settings_load();
     library_init();
+    load_favorites();
     history_load();
     online_start();
     B.last_frame_us = plat_time_us();
@@ -2966,18 +3076,21 @@ int browser_pick(char *out, size_t out_size, double *start_out)
         } else if (pressed & (PAD_L1 | PAD_R1)) {
             if ((int)B.screen >= SCR_HOME && (int)B.screen <= SCR_SETTINGS) {
                 int dir = (pressed & PAD_R1) ? 1 : -1;
-                B.screen = (Screen)(((int)B.screen + dir + 4) % 4);
+                B.screen = (Screen)(((int)B.screen + dir + 5) % 5);
                 tween_set(&M.back_settle, 9.0f, now);
                 tween_to(&M.back_settle, 0.0f, 155, now);
             }
         } else {
             if ((pressed & PAD_CIRCLE) &&
-                (B.screen == SCR_BROWSE || B.screen == SCR_SEARCH || B.screen == SCR_SETTINGS)) {
+                (B.screen == SCR_BROWSE || B.screen == SCR_SEARCH || B.screen == SCR_FAVORITES || B.screen == SCR_SETTINGS)) {
                 B.screen = SCR_HOME;
                 pressed &= ~PAD_CIRCLE;
             }
+            if ((pressed & PAD_TRIANGLE) && (B.screen==SCR_SHOW || B.screen==SCR_MOVIE))
+                toggle_favorite(B.detail_index);
             switch (B.screen) {
             case SCR_HOME:     home_input(pressed); break;
+            case SCR_FAVORITES:
             case SCR_BROWSE:   browse_input(pressed); break;
             case SCR_SEARCH:   search_input(pressed); break;
             case SCR_SETTINGS: settings_input(pressed); break;
@@ -3022,8 +3135,7 @@ void browser_notice(const char *title, const char *detail, int missing)
     for (;;) {
         uint32_t *fb = plat_backbuffer();
         backdrop_draw(fb, W, H);
-        float after = uk_text(fb, W, H, 64, 44, UK_T_ACTION, "cinnamonroll", UK_PAPER);
-        uk_circle(fb, W, H, after + 7.0f, 37.0f, 2.5f, UK_APRICOT, 255);
+        draw_topbar(fb,W,H,-1);
 
         uk_text(fb, W, H, 64, 320, UK_T_PAGE,
                 title && *title ? title : "Couldn\xE2\x80\x99t play this file.", UK_ERROR);
@@ -3044,7 +3156,8 @@ void browser_notice(const char *title, const char *detail, int missing)
         unsigned pressed = pad & ~prev;
         prev = pad;
         if (missing && (pressed & PAD_CROSS)) {
-            library_scan();
+            B.has_feature=0;
+        library_scan();
             online_kick();
             art_cache_clear();
             toast("Library rescanned");

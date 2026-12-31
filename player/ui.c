@@ -16,6 +16,8 @@ int ui_picture_ref(int W, int H)
 }
 
 static int g_follow_screen;
+static int text_face=FONT_BODY;
+void ui_typeface(int face) { text_face=face; }
 static int g_clip_x0 = INT_MIN, g_clip_y0 = INT_MIN, g_clip_x1 = INT_MAX, g_clip_y1 = INT_MAX;
 
 void ui_follow_screen(int on) { g_follow_screen = on; }
@@ -45,7 +47,7 @@ int ui_text_width(int px, const char *text)
     int w = 0;
 
     while (*text) {
-        const FontGlyph *g = font_glyph(FONT_UI, px, font_next_cp(&text));
+        const FontGlyph *g = font_glyph(text_face, px, font_next_cp(&text));
         if (g)
             w += g->advance;
     }
@@ -57,7 +59,7 @@ int ui_text(uint32_t *fb, int W, int H, int x, int baseline, int px, const char 
     int cr = (colour >> 16) & 255, cg = (colour >> 8) & 255, cb = colour & 255;
 
     while (*text) {
-        const FontGlyph *g = font_glyph(FONT_UI, px, font_next_cp(&text));
+        const FontGlyph *g = font_glyph(text_face, px, font_next_cp(&text));
         if (!g)
             continue;
         int x0 = x + g->xoff, y0 = baseline + g->yoff;
@@ -88,7 +90,7 @@ void ui_fit(int px, const char *text, int max_w, char *out, size_t out_size)
     int w = 0, dots = ui_text_width(px, "\xE2\x80\xA6");
 
     while (*p) {
-        const FontGlyph *g = font_glyph(FONT_UI, px, font_next_cp(&p));
+        const FontGlyph *g = font_glyph(text_face, px, font_next_cp(&p));
         int adv = g ? g->advance : 0;
         if (w + adv > max_w) {
             size_t n = (size_t)(cut - text);

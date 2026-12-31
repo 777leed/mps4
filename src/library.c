@@ -372,6 +372,15 @@ static void episode_add(LibItem *it, const char *path, const char *title, int se
     memset(e, 0, sizeof(*e));
     snprintf(e->path, sizeof(e->path), "%s", path);
     snprintf(e->title, sizeof(e->title), "%s", title);
+    const char *dot = strrchr(path,'.');
+    if (dot && dot-path < 1200) {
+        const char *suffix[] = {"-thumb.jpg",".jpg",".png"};
+        for (int i=0;i<3;i++) {
+            snprintf(e->still,sizeof(e->still),"%.*s%s",(int)(dot-path),path,suffix[i]);
+            if (file_exists(e->still)) break;
+            e->still[0]=0;
+        }
+    }
     e->season = season;
     e->episode = episode;
 }

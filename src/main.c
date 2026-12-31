@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "browser.h"
+#include "library.h"
 #include "console.h"
 #include "history.h"
 #include "osd.h"
@@ -91,8 +92,31 @@ int main(int argc, char **argv)
         osd_log_to_file(CONFIG_DIR "/log.txt");
     }
 
+    char next[1500] = "";
+    int advance = 0;
     for (;;) {
-        browser_pick(path, sizeof(path), &start);
+        if (advance) {
+            snprintf(path,sizeof(path),"%s",next);
+            start = 0;
+        } else {
+            browser_pick(path, sizeof(path), &start);
+        }
+        advance = 0;
+        next[0] = 0;
+        library_lock();
+        Library *lib = library_get();
+        for (int i=0; i<lib->count && !next[0]; i++) {
+            LibItem *show = &lib->items[i];
+            for (int j=0; j+1<show->n_eps; j++) {
+                if (!strcmp(show->eps[j].path,path)) {
+                    snprintf(next,sizeof(next),"%s",show->eps[j+1].path);
+                    break;
+                }
+            }
+        }
+        library_unlock();
+        player_set_next(next[0]!=0);
+        ui_typeface(FONT_BODY);
         osd_log("playing %s from %.1f s", path, start);
 
         int rc = player_run_from(path, 0, start, &stats);
@@ -103,6 +127,7 @@ int main(int argc, char **argv)
         if (rc == 0) {
             double dur = stats.duration_seconds > 0.0 ? stats.duration_seconds : 0.0;
             double pos = stats.final_position > 0.0 ? stats.final_position : 0.0;
+            advance = player_next_requested();
             history_update(path, pos, dur, stats.reached_end ? 1 : 0);
         } else if (!file_present(path)) {
             browser_notice("This file has moved or been removed.",

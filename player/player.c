@@ -127,6 +127,13 @@ static void flip_picture(uint32_t *fb, int W, int x, int y, int w, int h, int ac
 }
 
 /* Kept from one run of the program to the next, in settings.txt. */
+static int has_next, want_next;
+void player_set_next(int available) { has_next=available; }
+int player_next_requested(void) { return want_next; }
+static char cc_status[80]="CC off", audio_status[80]="Audio";
+static int speed=100, size_index=1, height_index, sub_ms, audio_ms;
+static const int rates[]={75,100,125,150};
+static const char *const speeds[]={"0.75x","1x","1.25x","1.5x"};
 static int g_repeat;                    /* at its end the video starts again */
 static int g_fit_window;                /* the window takes the size of the video */
 static int g_settings_loaded;
@@ -633,6 +640,7 @@ static void declick_tail(Declick *d)
 
 static void *audio_thread(void *arg)
 {
+    int rate=100;
     int my_idx = P.aidx;
     double tb = av_q2d(P.fmt->streams[my_idx]->time_base);
     AVFrame *frame = av_frame_alloc();
@@ -658,6 +666,7 @@ static void *audio_thread(void *arg)
             declick_tail(&declick);
             pthread_mutex_lock(&P.lock);
             int idx = P.aidx;
+            rate=speed;
             pthread_mutex_unlock(&P.lock);
             if (idx != my_idx) {                    /* ...and it brought another sound track */
                 AVStream *st = P.fmt->streams[idx];
@@ -697,7 +706,7 @@ static void *audio_thread(void *arg)
                 av_channel_layout_copy(&in_layout, &frame->ch_layout);
                 in_rate = frame->sample_rate;
                 in_fmt = frame->format;
-                rc = swr_alloc_set_opts2(&swr, &stereo, AV_SAMPLE_FMT_S16, AUDIO_RATE,
+                rc = swr_alloc_set_opts2(&swr, &stereo, AV_SAMPLE_FMT_S16, AUDIO_RATE*100/rate,
                                          &in_layout, in_fmt, in_rate, 0, NULL);
                 if (rc < 0 || swr_init(swr) < 0) {
                     osd_log("cannot convert audio format - sound disabled");
@@ -719,7 +728,7 @@ static void *audio_thread(void *arg)
             }
 
             if (frame->best_effort_timestamp != AV_NOPTS_VALUE)
-                buf_pts = frame->best_effort_timestamp * tb - (double)buffered / AUDIO_RATE;
+                buf_pts = frame->best_effort_timestamp * tb - (double)buffered * rate / (100.0*AUDIO_RATE);
 
             uint8_t *out = (uint8_t *)(buf + buffered * 2);
             int n = swr_convert(swr, &out, max_out,
@@ -764,7 +773,7 @@ static void *audio_thread(void *arg)
 
                 pthread_mutex_lock(&P.lock);
                 if (!isnan(buf_pts)) {
-                    buf_pts += (double)AUDIO_GRAIN / AUDIO_RATE;
+                    buf_pts += (double)AUDIO_GRAIN * rate / (100.0*AUDIO_RATE);
                     if (P.serial == my_serial) {
                         P.aclock_pts = buf_pts;
                         P.aclock_time = plat_time_us();
@@ -971,13 +980,13 @@ static double master_clock(uint64_t wall_start, double wall_base)
             /* While audio is running, never run ahead of it by much. */
             if (!P.adec_eof && since > 0.1)
                 since = 0.1;
-            clock = P.aclock_pts - AUDIO_LATENCY + since;
+            clock = P.aclock_pts + (since - AUDIO_LATENCY)*speed/100.0 + audio_ms/1000.0;
         } else if (P.adec_eof) {
-            clock = wall_base + (double)(now - wall_start) / 1e6;   /* no sound (left) */
+            clock = wall_base + (double)(now - wall_start)*speed / 1e8;   /* no sound (left) */
         }
         pthread_mutex_unlock(&P.lock);
     } else {
-        clock = wall_base + (double)(now - wall_start) / 1e6;
+        clock = wall_base + (double)(now - wall_start)*speed / 1e8;
     }
     return clock;
 }
@@ -1247,16 +1256,16 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
         int width=ui_text_width(font_m,hint);
         if (width<tw/2) ui_text(buf,W,hh,(W-width)/2,base,font_m,hint,OV_PAPER);
     } else {
-        const char *actions[]={"Play","CC","Audio","Settings","Exit"};
-        int gap=ov(42,R), width=4*gap;
-        for (int i=0;i<5;i++) width+=ui_text_width(font_m,actions[i]);
-        int x=(W-width)/2;
-        for (int i=0;i<5;i++) {
-            int len=ui_text_width(font_m,actions[i]);
+        int count=has_next?7:6;
+        const char *actions[]={"Play",cc_status,audio_status,speeds[(speed-75)/25],"Settings",has_next?"Next":"Exit","Exit"};
+        int cell=tw*3/(4*count), x=(W-count*cell)/2;
+        for (int i=0;i<count;i++,x+=cell) {
+            int font=ov(25,R);
+            ui_fit(font,actions[i],cell-ov(22,R),fitted,sizeof(fitted));
+            int len=ui_text_width(font,fitted);
             if (i==control)
-                strip_fill(buf,W,hh,x-ov(12,R),base-ov(31,R),len+ov(24,R),ov(43,R),OV_PAPER,255);
-            ui_text(buf,W,hh,x,base,font_m,actions[i],i==control ? OV_INK : OV_PAPER);
-            x+=len+gap;
+                strip_fill(buf,W,hh,x+ov(4,R),base-ov(32,R),cell-ov(8,R),ov(46,R),OV_PAPER,255);
+            ui_text(buf,W,hh,x+(cell-len)/2,base,font,fitted,i==control?OV_INK:OV_PAPER);
         }
     }
 
@@ -1560,6 +1569,7 @@ typedef struct {
     const AVFrame *shot;                /* the picture on screen, for a screenshot; NULL: none */
     AVRational shot_sar;
     const char *shot_name;              /* the video's name */
+    int rate_changed;
     double     shot_pos;                /* seconds from the video's start */
     int        rewind, leave;           /* out */
 } PauseMenu;
@@ -1603,7 +1613,8 @@ static int timeline_pick(int W,int H,const uint32_t *pixels,
         if (key & PAD_OPTIONS) return 1;
         if (key & PAD_SQUARE) return 2;
         if (key & (PAD_LEFT|PAD_RIGHT)) {
-            selected=(selected+((key&PAD_RIGHT)?1:4))%5;
+            int count=has_next?7:6;
+            selected=(selected+((key&PAD_RIGHT)?1:count-1))%count;
             dirty=1;
         }
     }
@@ -1612,7 +1623,7 @@ static int timeline_pick(int W,int H,const uint32_t *pixels,
 
 static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
 {
-    enum { CONTINUE, SUBTITLES, AUDIO, PICTURE_MODE, FIT_WINDOW, REPEAT, REWIND, HELP, EXIT, MAIN_COUNT };
+    enum { CONTINUE, SUBTITLES, AUDIO, SIZE, HEIGHT, SUB_SYNC, AUDIO_SYNC, INFO, PICTURE_MODE, FIT_WINDOW, REPEAT, REWIND, HELP, EXIT, MAIN_COUNT };
     static const char *const PICTURE[] = { "Fit: the whole picture", "Fill: no borders, edges cut off",
                                            "Stretch: no borders, shape changed" };
     int W = plat_width(), H = plat_height(), sel = 0;
@@ -1629,6 +1640,11 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
     line[lines++] = SUBTITLES;
     line[lines++] = AUDIO;
     line[lines++] = PICTURE_MODE;
+    line[lines++] = SIZE;
+    line[lines++] = HEIGHT;
+    line[lines++] = SUB_SYNC;
+    line[lines++] = AUDIO_SYNC;
+    line[lines++] = INFO;
     if (g_setup.menu & PLAYER_MENU_FIT_WINDOW) line[lines++] = FIT_WINDOW;
     line[lines++] = REPEAT;
     if (g_setup.menu & PLAYER_MENU_REWIND)     line[lines++] = REWIND;
@@ -1656,10 +1672,30 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
     video_title(m->shot_name,title,sizeof(title));
     int control=0;
     for (;;) {
+        char track[160]="";
+        int sub=*m->sub_sel;
+        if (sub>=m->have_ext) track_name(m->sub_tracks[sub-m->have_ext],track,sizeof(track));
+        snprintf(cc_status,sizeof(cc_status),"CC  %.67s",sub<0?"Off":sub<m->have_ext?"File":track);
+        int stream=m->audio_pick>=0?m->audio_pick:m->audio_now;
+        if (stream>=0) track_name(stream,track,sizeof(track));
+        snprintf(audio_status,sizeof(audio_status),"Audio  %.66s",stream<0?"Off":track);
         control=timeline_pick(W,H,still,title,m->shot_pos,duration,control);
         if (!control || plat_leave()) break;
-        if (control==4) { m->leave=1; break; }
+        if (control>=5) { want_next=has_next && control==5; m->leave=1; break; }
+        if (control==3) {
+            int choice=menu_pick(&behind,"Speed (changes pitch)",speeds,4,(speed-75)/25);
+            if (choice>=0 && rates[choice]!=speed) {
+                pthread_mutex_lock(&P.lock);
+                speed=rates[choice];
+                pthread_mutex_unlock(&P.lock);
+                m->rate_changed=1;
+                break;
+            }
+            continue;
+        }
         const char *const names[MAIN_COUNT] = {
+            [SIZE]="Text size", [HEIGHT]="Subtitle position", [SUB_SYNC]="Subtitle timing",
+            [AUDIO_SYNC]="Audio timing", [INFO]="File info",
             [CONTINUE] = "Continue", [SUBTITLES] = "Subtitles", [AUDIO] = "Audio", [PICTURE_MODE] = "Picture",
             [FIT_WINDOW] = g_fit_window ? "Fit window: yes" : "Fit window: no",
             [REPEAT] = g_repeat ? "Repeat: yes" : "Repeat: no",
@@ -1668,7 +1704,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
         for (int i = 0; i < lines; i++)
             main_items[i] = names[line[i]];
         int n=0, cur=0, pick=0;
-        if (control==3) {
+        if (control==4) {
             pick=menu_pick(&behind,"Settings",main_items,lines,sel);
             if (pick<0) continue;
         } else {
@@ -1683,9 +1719,29 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
         }
         if (pick < 0 || line[pick] == CONTINUE)     /* circle, or Continue: on with the film */
             break;
-        if (control==3) sel = pick;
+        if (control==4) sel = pick;
         int what = line[pick], chosen = 0;
-        if (what == SUBTITLES) {
+        if (what==SIZE || what==HEIGHT) {
+            const char *const sizes[]={"Small","Medium","Large"};
+            const char *const heights[]={"Default","Raised","High"};
+            int *index=what==SIZE?&size_index:&height_index;
+            int v=menu_pick(&behind,names[what],what==SIZE?sizes:heights,3,*index);
+            if (v>=0) { *index=v; subfont_size(28+size_index*6); chosen=1; }
+        } else if (what==SUB_SYNC || what==AUDIO_SYNC) {
+            int *delay=what==SUB_SYNC?&sub_ms:&audio_ms;
+            int unit=what==SUB_SYNC?200:50;
+            for (int i=0;i<=20;i++) {
+                snprintf(labels[i],sizeof(labels[i]),"%+d ms",(i-10)*unit);
+                items[i]=labels[i];
+            }
+            int v=menu_pick(&behind,names[what],items,21,*delay/unit+10);
+            if (v>=0) { *delay=(v-10)*unit; chosen=1; }
+        } else if (what==INFO) {
+            AVCodecParameters *video=P.fmt->streams[P.vidx]->codecpar;
+            snprintf(labels[0],sizeof(labels[0]),"%d x %d   %s",video->width,video->height,avcodec_get_name(video->codec_id));
+            const char *const details[]={labels[0],audio_status,cc_status,P.fmt->iformat->name};
+            menu_pick(&behind,"File info",details,4,0);
+        } else if (what == SUBTITLES) {
             snprintf(labels[n++], sizeof(labels[0]), "No subtitle");
             if (m->have_ext)
                 snprintf(labels[n++], sizeof(labels[0]), "Subtitle file");
@@ -1839,6 +1895,7 @@ static void resume_write(const char *name, double seconds)
 
 int player_run_from(const char *path, double max_seconds, double start_seconds, PlayerStats *stats)
 {
+    speed=100; want_next=0; sub_ms=audio_ms=0;
     pthread_t demux_t, video_t, audio_t;
     Scaler scaler = { 0 };
     PlayerStats st = { 0 };
@@ -2196,8 +2253,10 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             pic_switch = pic_want >= 0;
         }
 
+        int rate_change=menu.rate_changed;
+        menu.rate_changed=0;
         int toggle_pause = 0;
-        if ((step != 0.0 || !isnan(jump_to) || audio_switch >= 0 || pic_switch) && !isnan(pos)) {
+        if ((step != 0.0 || !isnan(jump_to) || audio_switch >= 0 || pic_switch || rate_change) && !isnan(pos)) {
             double base = seeking ? seek_goal : pos;
             double target = isnan(jump_to) ? base + step : jump_to;
             if (duration > 0 && target > origin + duration - 5.0)
@@ -2205,7 +2264,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             if (target < origin)
                 target = origin;
 
-            if (fabs(target - base) > 0.5 || from_start || audio_switch >= 0 || pic_switch) {   /* not already at that end of the file */
+            if (fabs(target - base) > 0.5 || from_start || audio_switch >= 0 || pic_switch || rate_change) {   /* not already at that end of the file */
                 pthread_mutex_lock(&P.lock);
                 P.seek_target = target;
                 P.seek_from = base;
@@ -2351,7 +2410,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         /* Subtitle lines that belong to this moment. */
         sub_text[0] = '\0';
         if (have_ext && sub_sel == 0) {             /* the file counts from the start of the video */
-            double t = clock - (isnan(origin) ? 0.0 : origin);
+            double t = clock - sub_ms/1000.0 - (isnan(origin) ? 0.0 : origin);
             for (int k = 0; k < ext_sub.count; k++) {
                 const ExtCue *cue = &ext_sub.cues[k];
                 if (t >= cue->start && t < cue->end &&
@@ -2366,7 +2425,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         for (int k = 0; k < CUE_CAP; k++) {
             const Cue *cue = &P.cues[(P.cue_next + k) % CUE_CAP];       /* oldest first */
             if (sub_sel >= have_ext && cue->stream == sub_tracks[sub_sel - have_ext] &&
-                cue->text[0] && clock >= cue->start && clock < cue->end &&
+                cue->text[0] && clock-sub_ms/1000.0 >= cue->start && clock-sub_ms/1000.0 < cue->end &&
                 strlen(sub_text) + strlen(cue->text) + 2 < sizeof(sub_text)) {
                 if (sub_text[0])
                     strcat(sub_text, "\n");
@@ -2404,7 +2463,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             sig = sig * 31 + (unsigned char)*c;
         sig = sig * 31 + (unsigned)(sub_sel + 1) * 64 + (unsigned)P.aidx_want;
         sig = sig * 31 + (unsigned)(ctl_alpha * 255.0f + 0.5f);
-        sig = sig * 31 + draw_pics(NULL, plat_width(), plat_height(), clock, plat_height(),
+        sig = sig * 31 + draw_pics(NULL, plat_width(), plat_height(), clock-sub_ms/1000.0, plat_height(),
                                    scaler.aspect, scaler.src_w, scaler.src_h);
         if (sig != overlay_sig || menu_wanted) {
             overlay_sig = sig;
@@ -2471,12 +2530,13 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
                      conv_ms, overlay_last, last_diff * 1000.0);
         }
         int floor_y = (menu_wanted || bar_visible) ? H-overlay_height(W,H)-H/60 : H;
-        int text_bottom = floor_y < H ? floor_y : H-H/20;
+        int text_bottom = (floor_y < H ? floor_y : H-H/20) - height_index*H/20;
+        if (height_index) floor_y=text_bottom;
         if (menu_wanted) {
             menu_wanted = 0;
             if (sub_text[0])
                 subfont_draw(fb,W,H,sub_text,text_bottom);
-            draw_pics(fb,W,H,clock,floor_y,scaler.aspect,scaler.src_w,scaler.src_h);
+            draw_pics(fb,W,H,clock-sub_ms/1000.0,floor_y,scaler.aspect,scaler.src_w,scaler.src_h);
             menu.audio_now = P.aidx_want;
             menu.shot = shown;
             menu.shot_pos = pos - file_start;
@@ -2494,7 +2554,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             continue;
         }
 
-        draw_pics(fb,W,H,clock,floor_y,scaler.aspect,scaler.src_w,scaler.src_h);
+        draw_pics(fb,W,H,clock-sub_ms/1000.0,floor_y,scaler.aspect,scaler.src_w,scaler.src_h);
         double overlay_ms = 0.0;
         if (bar_on) {
             char title[320];

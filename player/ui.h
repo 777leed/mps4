@@ -2,6 +2,8 @@
  * Sans) at any pixel size, and a few shapes. */
 #ifndef UI_H
 #define UI_H
+#include "font.h"
+void ui_typeface(int face);
 
 #include <stddef.h>
 #include <stdint.h>

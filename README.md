@@ -1,13 +1,13 @@
 <img src="docs/home.webp" alt="Cinnamonroll on PS4 showing Firefly Wedding in Continue Watching" width="100%">
 
-# cinnamonroll.
+# cinnamon.
 
 **An offline media player for PS4**  
 GoldHEN · [Download the latest build ↗](https://github.com/777leed/mps4/actions/workflows/build.yml)
 
 ---
 
-I built Cinnamonroll to watch anime on my PS4. It organizes local videos into shows and movies, remembers where I left off and works offline.
+I built cinnamon to watch anime on my PS4. It organizes local videos into shows and movies, remembers where I left off and works offline.
 
 ## Getting started
 
@@ -18,9 +18,11 @@ I built Cinnamonroll to watch anime on my PS4. It organizes local videos into sh
 
 ## Controls
 
-**Library** — L1 / R1 switch tabs · Cross selects · Square plays · Circle goes back  
+**Library** — L1 / R1 switch tabs · Cross selects · Square plays · Triangle toggles favorites in Browse or Details · Circle goes back  
 **Playback** — Cross pauses or resumes · Circle shows the timeline · Left / Right seek  
 **Paused** — Left / Right choose a control · Cross confirms
+
+For episode artwork, put `S01E01-thumb.jpg` beside `S01E01.mkv` using the same filename stem.
 
 ---
 

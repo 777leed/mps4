@@ -10,6 +10,7 @@ enum { LIB_SHOW = 0, LIB_MOVIE = 1 };
 
 typedef struct {
     char path[1200];
+    char still[1232];
     char title[240];
     int  season, episode;
 } LibEpisode;

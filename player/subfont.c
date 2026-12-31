@@ -9,9 +9,11 @@
 #define MAX_GLYPHS  512
 
 /* The letters are 34 pixels high on a 720-line picture and grow with it. */
+static int text_size = 34;
+void subfont_size(int px720) { text_size = px720; }
 static int size_for(int W, int H)
 {
-    int px = 34 * ui_picture_ref(W, H) / 720;
+    int px = text_size * ui_picture_ref(W, H) / 720;
     return px < 12 ? 12 : px;
 }
 

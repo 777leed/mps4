@@ -47,8 +47,9 @@ static Box open_box(const Still *still, const char *title, int rows, int width, 
     b.y = (b.H - b.h) / 2;
 
     ui_stretch(b.fb, b.W, b.H, still->px, still->w, still->h);
-    osd_fill(b.fb, b.W, b.H, b.x, b.y, b.box_w, b.h, COL_BOX);
-    ui_frame(b.fb, b.W, b.H, b.x, b.y, b.box_w, b.h, 1, COL_EDGE);
+    int radius=scaled(14,b.R);
+    ui_round_box(b.fb,b.W,b.H,b.x,b.y,b.box_w,b.h,radius,COL_EDGE);
+    ui_round_box(b.fb,b.W,b.H,b.x+1,b.y+1,b.box_w-2,b.h-2,radius-1,COL_BOX);
     ui_text(b.fb, b.W, b.H, (b.W - ui_text_width(b.title_font, title)) / 2, b.y + scaled(44, b.R),
             b.title_font, title, COL_TEXT);
     osd_fill(b.fb, b.W, b.H, b.x + b.pad, b.y + b.title_h - scaled(8, b.R), b.box_w - 2 * b.pad, 1, COL_EDGE);
@@ -97,7 +98,7 @@ int menu_pick(const Still *still, const char *title, const char *const *items, i
         for (int r = 0; r < rows; r++) {
             int i = top + r, on = i == selected;
             if (on)
-                osd_fill(b.fb, b.W, b.H, b.x + b.pad, row_y(&b, r) + 2, b.box_w - 2 * b.pad, b.row_h - 4, COL_TEXT);
+                ui_round_box(b.fb, b.W, b.H, b.x + b.pad, row_y(&b, r) + 2, b.box_w - 2 * b.pad, b.row_h - 4, scaled(8,b.R), COL_TEXT);
             ui_fit(b.font, items[i], b.box_w - 2 * b.pad - 2 * scaled(18, b.R), shown, sizeof(shown));
             ui_text(b.fb, b.W, b.H, b.x + b.pad + scaled(18, b.R), row_base(&b, r), b.font, shown,
                     on ? COL_INK : COL_TEXT);

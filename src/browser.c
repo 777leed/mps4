@@ -484,10 +484,10 @@ static void draw_gear(uint32_t *fb,int W,int H,int active)
     uint32_t col=active ? 0xFFD4884Au : UK_PAPER;
     for (int i=0;i<8;i++) {
         float a=i*0.78539816f;
-        uk_circle(fb,W,H,74+8*cosf(a),44+8*sinf(a),2.25f,col,255);
+        uk_circle(fb,W,H,1206+8*cosf(a),44+8*sinf(a),2.25f,col,255);
     }
-    uk_circle(fb,W,H,74,44,8,col,255);
-    uk_circle(fb,W,H,74,44,4,UK_INK,255);
+    uk_circle(fb,W,H,1206,44,8,col,255);
+    uk_circle(fb,W,H,1206,44,4,UK_INK,255);
 }
 
 static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
@@ -508,7 +508,7 @@ static void draw_topbar(uint32_t *fb, int W, int H, int active_tab)
     }
 
     if (active_tab>=0) draw_gear(fb,W,H,active_tab==SCR_SETTINGS);
-    float start=active_tab>=0 ? 103 : 64;
+    float start=64;
     uk_text(fb,W,H,start,52,24,"cinnamon",UK_PAPER);
     /* Repaint just the dot of the i in the wordmark. */
     float ix=start+uk_text_w(H,24,"c");

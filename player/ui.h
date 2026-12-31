@@ -47,4 +47,5 @@ void ui_stretch(uint32_t *fb, int fb_w, int fb_h, const uint32_t *src, int src_w
 void ui_set_clip(int x, int y, int w, int h);
 void ui_clear_clip(void);
 
+void ui_round_box(uint32_t *fb, int W, int H, int x, int y, int w, int h, int r, uint32_t color);
 #endif

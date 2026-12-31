@@ -1,6 +1,6 @@
 # cinnamon · Design direction
 
-**cinnamon 0.5.0** · Native PS4 UI. Check controller interactions on hardware.
+**cinnamon 0.5.1** · Native PS4 UI. Check controller interactions on hardware.
 
 ## 01 / The first five seconds
 
@@ -21,7 +21,7 @@ Use the existing **1280 × 720** logical canvas. All coordinates are logical pix
 
 | Element | Position and size | Treatment |
 | --- | --- | --- |
-| Navigation | y 25–63, baseline 50 | Center four 16 px tabs independently of the left gear and wordmark. Slide the underline. Color only the dot on the i `#D4884A`. Keep shoulder hints in the footer. |
+| Navigation | y 25–63, baseline 50 | Center four 16 px tabs independently of the right gear and left wordmark. Slide the underline. Color only the dot on the i `#D4884A`. Keep shoulder hints in the footer. |
 | Backdrop | x 0, y 0, 1280 × 600 | Edge to edge under navigation. No corner radius. Preserve the right half for the subject. |
 | Context | x 64, baseline 125 | “Series” or “Film”. When resuming, use “Season 2 · Episode 6” if known. |
 | Title | x 64, width 600, baselines 181 and 237 | 52 px. Wrap at word boundaries. A one-line title uses the first baseline. |

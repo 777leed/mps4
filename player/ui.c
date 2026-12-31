@@ -1,4 +1,5 @@
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -152,5 +153,32 @@ void ui_stretch(uint32_t *fb, int W, int H, const uint32_t *src, int sw, int sh)
         uint32_t *d = fb + (size_t)y * W;
         for (int x = 0; x < W; x++)
             d[x] = row[(int64_t)x * sw / W];
+    }
+}
+
+void ui_round_box(uint32_t *fb, int W, int H, int x, int y, int w, int h, int r, uint32_t color)
+{
+    if (w<=0 || h<=0) return;
+    if (r>w/2) r=w/2;
+    if (r>h/2) r=h/2;
+    for (int j=0;j<h;j++) {
+        if (y+j<0 || y+j>=H) continue;
+        int edge=j<h-1-j?j:h-1-j;
+        float dy=r-edge-0.5f;
+        float inset=edge<r ? r-sqrtf(r*r-dy*dy) : 0;
+        int skip=(int)inset;
+        unsigned a=(unsigned)((1-(inset-skip))*256);
+        uint32_t *row=fb+(size_t)(y+j)*W;
+        for (int i=skip;i<w-skip;i++) {
+            if (x+i<0 || x+i>=W) continue;
+            uint32_t c=color;
+            if (a<256 && (i==skip || i==w-1-skip)) {
+                uint32_t bg=row[x+i];
+                unsigned rb=((bg&0xff00ff)*(256-a)+(color&0xff00ff)*a)>>8;
+                unsigned g=((bg&0xff00)*(256-a)+(color&0xff00)*a)>>8;
+                c=0xff000000u|(rb&0xff00ff)|(g&0xff00);
+            }
+            row[x+i]=c;
+        }
     }
 }

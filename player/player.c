@@ -1269,7 +1269,7 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
             ui_fit(font,actions[i],cell-ov(22,R),fitted,sizeof(fitted));
             int len=ui_text_width(font,fitted);
             if (i==control)
-                strip_fill(buf,W,hh,x+ov(4,R),base-ov(32,R),cell-ov(8,R),ov(46,R),OV_PAPER,255);
+                ui_round_box(buf,W,hh,x+ov(4,R),base-ov(32,R),cell-ov(8,R),ov(46,R),ov(10,R),OV_PAPER);
             ui_text(buf,W,hh,x+(cell-len)/2,base,font,fitted,i==control?OV_INK:OV_PAPER);
         }
     }

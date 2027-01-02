@@ -8,8 +8,8 @@
 # See README.md and docs/building.md for how to set up the toolchain and FFmpeg.
 
 TITLE       := cinnamon
-VERSION     := 0.60
-APP_VERSION := 0.6.0
+VERSION     := 0.61
+APP_VERSION := 0.6.1
 TITLE_ID    := CINN00001
 CONTENT_ID  := IV0000-$(TITLE_ID)_00-CINNAMONROLL0000
 
@@ -102,7 +102,7 @@ $(BUILD):
 # PC test build: the same program with a fake screen, sound device and
 # controller (player/test/plat_null.c). Needs FFmpeg built for the PC too
 # (run tools/build-ffmpeg.sh without FFMPEG_PS4_ONLY).
-HOST_SRCS := $(filter-out src/plat_ps4.c,$(SRCS)) $(PLAYER_SRCS) player/test/plat_null.c host/plat_host.c
+HOST_SRCS := $(filter-out src/plat_ps4.c src/update.c,$(SRCS)) $(PLAYER_SRCS) player/test/plat_null.c host/plat_host.c
 host: $(BUILD)/player_host
 $(BUILD)/player_host: $(HOST_SRCS) $(HEADERS) $(BLOBS) Makefile | $(BUILD)
 	clang -O2 -g -Wall -Wextra -DPLAT_NULL_CONSOLE $(INCLUDES) $(DEFINES) \

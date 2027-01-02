@@ -467,7 +467,10 @@ int plat_http_request(const char *url, const char *content_type, const void *bod
     tpl = sceHttpCreateTemplate(g_http_ctx, "Cinnamonroll/0.2 (PS4)", ORBIS_HTTP_VERSION_1_1, 1);
     if (tpl < 0)
         goto fail;
-    sceHttpsSetSslCallback(tpl, ssl_accept, NULL);
+    /* Never relax TLS verification on the update channel. */
+    if (strncmp(url,"https://api.github.com/",sizeof("https://api.github.com/")-1) &&
+        strncmp(url,"https://github.com/",sizeof("https://github.com/")-1))
+        sceHttpsSetSslCallback(tpl, ssl_accept, NULL);
     sceHttpSetConnectTimeOut(tpl, timeout_us);
     sceHttpSetRecvTimeOut(tpl, timeout_us);
     sceHttpSetSendTimeOut(tpl, timeout_us);

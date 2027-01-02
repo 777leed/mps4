@@ -116,3 +116,33 @@ jobs:
             echo ""
             echo "Download **Cinnamonroll-PKG** from the Artifacts section of this run."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish versioned cinnamon update
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cinnamonroll-PKG
+          path: dist
+      - name: Publish a new version once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(awk '$1=="APP_VERSION" {print $3}' Makefile)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          cd dist
+          sha256sum -c pkg.sha256
+          mv IV0000-CINN00001_00-CINNAMONROLL0000.pkg cinnamon.pkg
+          sha256sum cinnamon.pkg > cinnamon.sha256
+          gh release create "$tag" cinnamon.pkg cinnamon.sha256 --target "$GITHUB_SHA" --title "cinnamon $version" --notes "PS4 package for cinnamon $version. Install through GoldHEN."

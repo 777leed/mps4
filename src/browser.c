@@ -19,6 +19,7 @@
 #include "history.h"
 #include "library.h"
 #include "online.h"
+#include "update.h"
 #include "osd.h"
 #include "plat.h"
 #include "settings.h"
@@ -2317,7 +2318,7 @@ static void settings_draw(uint32_t *fb, int W, int H)
         "Rescan library",
         "Clear watch history",
         "Files (raw browser)",
-        "About cinnamon"
+        "Software update"
     };
     char sub[SETTINGS_ROWS][180];
     char val[SETTINGS_ROWS][48];
@@ -2327,7 +2328,7 @@ static void settings_draw(uint32_t *fb, int W, int H)
     snprintf(sub[3], sizeof(sub[3]), "/data/video - refreshes shows, films and local artwork.");
     snprintf(sub[4], sizeof(sub[4]), "Removes saved positions and the Continue Watching shelf.");
     snprintf(sub[5], sizeof(sub[5]), "Folder list fallback rooted at /data/video.");
-    snprintf(sub[6], sizeof(sub[6]), "Local-first MKV/MP4 player with optional online metadata.");
+
 
     snprintf(val[0], sizeof(val[0]), "%s", st->online ? "On" : "Off");
     snprintf(val[1], sizeof(val[1]), "%s",
@@ -2338,7 +2339,7 @@ static void settings_draw(uint32_t *fb, int W, int H)
     snprintf(val[3], sizeof(val[3]), "%d title%s", lib_count, lib_count == 1 ? "" : "s");
     snprintf(val[4], sizeof(val[4]), "Clear");
     snprintf(val[5], sizeof(val[5]), "/data/video");
-    snprintf(val[6], sizeof(val[6]), "%s", APP_VERSION);
+    update_status(val[6],sub[6]);
 
     for (int i = 0; i < SETTINGS_ROWS; i++) {
         float y = 154.0f + i * 58.0f;
@@ -2427,7 +2428,7 @@ static void settings_activate(int row)
         open_files();
         break;
     default:
-        toast("cinnamon " APP_VERSION "");
+        update_activate();
         break;
     }
 }

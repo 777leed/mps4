@@ -186,7 +186,7 @@ static struct {
     PktQ             vq, aq;
     QFrame           fq[FRAMEQ_CAP];
     int              fq_head, fq_n;
-    int              demux_eof, vdec_eof, adec_eof, quit;
+    int              demux_eof, clean_eof, vdec_eof, adec_eof, quit;
     int              vdec_error;        /* first fatal video decode error */
     int              paused;
 
@@ -465,6 +465,7 @@ static void *demux_thread(void *arg)
                 if (audio_want >= 0 && P.aidx >= 0)
                     P.aidx = audio_want;
                 P.serial++;
+                P.clean_eof = 0;
                 P.demux_eof = 0;
                 P.vdec_eof = 0;                     /* the decoder is about to get new work */
                 P.aclock_valid = 0;
@@ -483,6 +484,7 @@ static void *demux_thread(void *arg)
                 osd_log("read error: %s", av_err2str(rc));
             av_packet_free(&pkt);
             pthread_mutex_lock(&P.lock);            /* stay around: a seek may follow */
+            P.clean_eof = rc==AVERROR_EOF;
             P.demux_eof = 1;
             pthread_cond_broadcast(&P.cond);
             pthread_mutex_unlock(&P.lock);
@@ -2136,7 +2138,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
 
     for (;;) {
         QFrame qf = { 0 };
-        int have, done, serial_now, seek_pending;
+        int have, done, clean_end, serial_now, seek_pending;
         uint64_t now = plat_time_us();
 
         /* Buttons (the keys they stand for are in plat.h): circle pauses and
@@ -2370,6 +2372,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             qf = P.fq[P.fq_head];
         serial_now = P.serial;
         seek_pending = P.seek_req;
+        clean_end = P.clean_eof;
         done = P.vdec_eof && P.fq_n == 0 && !P.seek_req;
         pthread_mutex_unlock(&P.lock);
 
@@ -2386,7 +2389,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             }
             if (done) {
                 ended = 1;
-                if (has_next && !failed && !plat_leave()) want_next=1;
+                if (has_next && clean_end && !g_repeat && !failed && !plat_leave()) want_next=1;
                 break;
             }
             if (st.frames_shown == 0 && now - startup_at > 15000000) {

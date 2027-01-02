@@ -18,7 +18,7 @@
 #define IMAGE_MAX  (8u * 1024u * 1024u)
 
 typedef struct {
-    int  found;
+    int  found, tmdb_id;
     int  year;
     char overview[700];
     char provider[24];
@@ -270,8 +270,9 @@ static int tmdb_lookup(int kind, const char *title, int want_year, int *reachabl
     if (!root)
         return 0;
     const Json *results = json_get(root, "results");
-    const Json *item = json_at(results, 0);
-    if (item) {
+    for (int i=0;i<10 && !ok;i++) {
+        const Json *item=json_at(results,i);
+        if (!item) break;
         const char *name = json_string(json_get(item, kind == LIB_SHOW ? "name" : "title"));
         if (!name)
             name = json_string(json_get(item, kind == LIB_SHOW ? "original_name" : "original_title"));
@@ -282,6 +283,7 @@ static int tmdb_lookup(int kind, const char *title, int want_year, int *reachabl
         if (same_name(title,name) || same_name(title,json_string(json_get(item,
                 kind==LIB_SHOW?"original_name":"original_title")))) {
             m->found = 1;
+            m->tmdb_id=json_int(json_get(item,"id"),0);
             m->year = date ? atoi(date) : 0;
             clean_text(overview, m->overview, sizeof(m->overview));
             snprintf(m->provider, sizeof(m->provider), "TMDB");
@@ -411,7 +413,45 @@ static int jikan_lookup(const char *title, int *reachable, Match *m)
 
 /* --- one title, then the whole library ----------------------------------- */
 
-static void process_item(int index, int kind, const char *title, int year, const char *key)
+/* Only request an episode still when the user manages that row. */
+static void refresh_still(int index,const char *key,int id,int season,int number)
+{
+    char auth[400]="",url[900],*data=NULL,art[1400],cache[96];
+    size_t len=0;
+    const char *token=settings_get()->tmdb_key;
+    if (!id || !*token || number<1) return;
+    snprintf(url,sizeof(url),"https://api.themoviedb.org/3/tv/%d/season/%d/episode/%d",id,season,number);
+    if (settings_tmdb_is_bearer(token)) snprintf(auth,sizeof(auth),"Bearer %s",token);
+    else {
+        char encoded[780];
+        url_encode(token,encoded,sizeof(encoded));
+        size_t n=strlen(url);
+        snprintf(url+n,sizeof(url)-n,"?api_key=%s",encoded);
+    }
+    if (!http_get(url,*auth?auth:NULL,&data,&len,JSON_MAX,7000,NULL)) return;
+    Json *root=json_parse(data,len);
+    free(data);
+    if (!root) return;
+    const char *path=json_string(json_get(root,"still_path"));
+    url[0]=0;
+    if (path && path[0]=='/') snprintf(url,sizeof(url),"https://image.tmdb.org/t/p/w500%s",path);
+    json_free(root);
+    snprintf(cache,sizeof(cache),"%s-s%de%d",key,season,number);
+    if (!download_image(url,cache,0,NULL,NULL,art,sizeof(art))) return;
+    library_lock();
+    Library *lib=library_get();
+    if (index>=0 && index<lib->count && !strcmp(lib->items[index].meta_key,key)) {
+        LibItem *it=&lib->items[index];
+        for (int i=0;i<it->n_eps;i++) {
+            LibEpisode *ep=&it->eps[i];
+            if (ep->season==season && ep->episode==number && !ep->still[0] && strlen(art)<sizeof(ep->still))
+                strcpy(ep->still,art);
+        }
+    }
+    library_unlock();
+}
+
+static void process_item(int index, int kind, const char *title, int year, const char *key,int season,int number)
 {
     Match m={0};
     int reachable=0;
@@ -428,6 +468,7 @@ static void process_item(int index, int kind, const char *title, int year, const
                               jikan_lookup(query,&reachable,&candidate);
             if (!ok) continue;
             if (!m.found) m=candidate;
+            if (candidate.tmdb_id) m.tmdb_id=candidate.tmdb_id;
             if (m.year && candidate.year && abs(m.year-candidate.year)>1) continue;
             if (!m.poster_url[0]) strcpy(m.poster_url,candidate.poster_url);
             if (!m.backdrop_url[0]) strcpy(m.backdrop_url,candidate.backdrop_url);
@@ -457,6 +498,7 @@ static void process_item(int index, int kind, const char *title, int year, const
                                           backdrop_path, sizeof(backdrop_path));
         library_update_meta_checked(index, key, m.year, m.overview, m.provider,
                                     poster_path, backdrop_path);
+        if (number) refresh_still(index,key,m.tmdb_id,season,number);
         osd_log("online: %s -> %s%s%s", title, m.provider,
                 got_poster ? ", poster" : "", got_backdrop ? ", backdrop" : "");
         return;
@@ -470,7 +512,7 @@ static void process_item(int index, int kind, const char *title, int year, const
 static void process_pass(void)
 {
     for (;;) {
-        int index = -1, kind = 0, year = 0;
+        int index = -1, kind = 0, year = 0, season=0, number=0;
         char title[240] = "", key[32] = "";
         int count;
         Settings *st = settings_get();
@@ -481,20 +523,26 @@ static void process_pass(void)
         count = library_get()->count;
         for (int i = 0; i < count; i++) {
             LibItem *it = &library_get()->items[i];
-            if (it->meta_cached || it->meta_tried)
+            if (!it->refresh_episode && (it->meta_cached || it->meta_tried))
                 continue;
             index = i;
             kind = it->kind;
             year = it->year;
             snprintf(title, sizeof(title), "%s", it->title);
             snprintf(key, sizeof(key), "%s", it->meta_key);
+            if (it->refresh_episode>0 && it->refresh_episode<=it->n_eps) {
+                LibEpisode *ep=&it->eps[it->refresh_episode-1];
+                season=ep->season;
+                number=ep->episode;
+                it->refresh_episode=0;
+            }
             it->meta_tried = 1;
             break;
         }
         library_unlock();
         if (index < 0)
             return;
-        process_item(index, kind, title, year, key);
+        process_item(index, kind, title, year, key, season, number);
     }
 }
 

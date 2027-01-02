@@ -839,6 +839,14 @@ void library_scan(void)
             read_label(it,j);
         }
         load_cached_meta(it);
+        for (int j=0;j<it->n_eps;j++) {
+            LibEpisode *ep=&it->eps[j];
+            if (*ep->still) continue;
+            char key[96];
+            snprintf(key,sizeof(key),"%s-s%de%d",it->meta_key,ep->season,ep->episode);
+            library_art_path(key,0,ep->still,sizeof(ep->still));
+            if (!file_exists(ep->still)) ep->still[0]=0;
+        }
     }
     if (build.count>1) qsort(build.items,build.count,sizeof(LibItem),by_item_title);
     library_lock();
@@ -907,7 +915,7 @@ void library_update_meta_checked(int index, const char *expect_key, int year, co
                 snprintf(it->backdrop_online, sizeof(it->backdrop_online), "%s", backdrop_path);
         }
         it->meta_loaded = 1;
-        it->meta_cached = 1;
+        it->meta_cached = it->meta_tried;
         library_store_meta_locked(index);
     }
     library_unlock();

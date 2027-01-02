@@ -32,6 +32,7 @@ typedef struct {
     char overview[700];
     char provider[24];
     char meta_key[24];
+    int  refresh_episode; /* one-based array index, zero when idle */
     int  meta_loaded;           /* fields below were loaded or filled in */
     int  meta_cached;           /* a cache/meta/<key>.txt exists (even a negative one) */
     int  meta_tried;            /* worker already tried this item this run */

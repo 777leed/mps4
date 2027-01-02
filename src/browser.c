@@ -2848,7 +2848,11 @@ static void refresh_managed(void)
 {
     library_lock();
     LibItem *it=managed_locked();
-    if (it) it->meta_cached=it->meta_tried=0;
+    if (it) {
+        it->meta_cached=it->meta_tried=0;
+        if (manage.ep>=0 && manage.ep<it->n_eps)
+            it->refresh_episode=manage.ep+1;
+    }
     library_unlock();
     art_cache_clear();
     online_kick();

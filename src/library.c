@@ -2,6 +2,10 @@
  * names, discovers local artwork and merges cached online metadata. */
 #include <ctype.h>
 #include <unistd.h>
+#include <fcntl.h>
+#ifdef CINNAMON_PS4
+#include <orbis/libkernel.h>
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
@@ -152,28 +156,86 @@ int library_rename_locked(LibItem *it,int ep,const char *name)
     return 1;
 }
 
-/* Reject links in every component, directories and out-of-library targets.
- * No recursion. Only exact video paths from the confirmed selection qualify. */
-static int safe_video(const char *file)
+/* Only inspect and unlink indexed video files under the configured root.
+ * Some console libc builds expose lstat but return no usable file type.
+ * Check each path component independently without following a final link. */
+static char delete_error[128];
+const char *library_delete_error(void) { return delete_error; }
+
+static int reject_file(const char *path,const char *step,int code)
+{
+    if (!*delete_error) {
+        if (code<0) snprintf(delete_error,sizeof(delete_error),"%s (0x%08X)",step,(unsigned)code);
+        else if (code) snprintf(delete_error,sizeof(delete_error),"%s (errno %d)",step,code);
+        else snprintf(delete_error,sizeof(delete_error),"%s",step);
+    }
+    osd_log("delete: %s [%d] %s",step,code,path);
+    return 0;
+}
+
+static int check_component(char *path,int directory)
+{
+    struct stat st;
+    if (stat(path,&st)) return reject_file(path,"Cannot inspect path",errno);
+    if (directory ? !S_ISDIR(st.st_mode) : !S_ISREG(st.st_mode))
+        return reject_file(path,"Unexpected file type",0);
+#ifdef O_NOFOLLOW
+    int fd=open(path,O_RDONLY|O_NOFOLLOW);
+    if (fd>=0) {
+        close(fd);
+        return 1;
+    }
+    if (errno==ELOOP) return reject_file(path,"Link refused",0);
+#endif
+    /* Directory entries describe the link itself. Never rely on stat alone. */
+    char *slash=strrchr(path,'/');
+    if (!slash) return reject_file(path,"Invalid path",0);
+    *slash=0;
+    DIR *parent=opendir(*path?path:"/");
+    *slash='/';
+    if (parent) {
+        struct dirent *de;
+        int type=DT_UNKNOWN;
+        while ((de=readdir(parent))) {
+            if (!strcmp(de->d_name,slash+1)) { type=de->d_type; break; }
+        }
+        closedir(parent);
+        if (type==(directory?DT_DIR:DT_REG)) return 1;
+        if (type!=DT_UNKNOWN) return reject_file(path,"Link or unexpected file refused",0);
+    }
+    if (lstat(path,&st)) return reject_file(path,"Cannot verify path",errno);
+    if (directory ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode)) return 1;
+    return reject_file(path,"Unverified file type",0);
+}
+
+static int delete_video(const char *file)
 {
     char path[1200];
     const char *root=root_dir();
     size_t n=strlen(root);
     while(n>1 && root[n-1]=='/') n--;
-    if (n<=1 || strncmp(file,root,n) || file[n]!='/' || !is_video_ext(file) ||
-        strlen(file)>=sizeof(path) || strstr(file,"/../") || strstr(file,"/./")) return 0;
+    if (n<=1 || *file!='/' || strncmp(file,root,n) || file[n]!='/' || !is_video_ext(file) ||
+        strlen(file)>=sizeof(path) || strstr(file,"/../") || strstr(file,"/./") || strstr(file,"//"))
+        return reject_file(file,"Outside library or invalid filename",0);
     strcpy(path,file);
-    struct stat st;
     for (char *s=path+1;*s;s++) if (*s=='/') {
         *s=0;
-        if (lstat(path,&st) || !S_ISDIR(st.st_mode)) return 0;
+        if (!check_component(path,1)) return 0;
         *s='/';
     }
-    return !lstat(path,&st) && S_ISREG(st.st_mode);
+    if (!check_component(path,0)) return 0;
+#ifdef CINNAMON_PS4
+    int rc=sceKernelUnlink(path);
+    if (rc<0) return reject_file(path,"Drive refused deletion",rc);
+#else
+    if (unlink(path)) return reject_file(path,"Cannot delete video",errno);
+#endif
+    return 1;
 }
 
 int library_delete_locked(LibItem *it,int ep)
 {
+    delete_error[0]=0;
     if (ep < -1 || ep>=it->n_eps) return 0;
     int movie=it->kind==LIB_MOVIE;
     int first=ep<0?0:ep, end=movie?1:ep<0?it->n_eps:ep+1;
@@ -181,7 +243,7 @@ int library_delete_locked(LibItem *it,int ep)
     int removed=0;
     for (int i=first;i<end;i++) {
         const char *path=movie?it->movie_path:it->eps[i].path;
-        if (!safe_video(path) || unlink(path)) continue;
+        if (!delete_video(path)) continue;
         removed++;
         label_path(it,movie?-1:i,label,sizeof(label));
         remove(label);
@@ -486,7 +548,7 @@ static void episode_add(LibItem *it, const char *path, const char *title, int se
 }
 
 /* Scanning uses the same stat path as Files. Deletion still requires
- * independent no-link checks on every component in safe_video(). */
+ * independent no-link checks on every component in delete_video(). */
 static char scan_warning[120];
 const char *library_scan_warning(void) { return scan_warning; }
 

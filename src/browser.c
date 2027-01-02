@@ -2897,14 +2897,27 @@ static void manage_input(unsigned key)
             library_lock();
             LibItem *it=managed_locked();
             int removed=it?library_delete_locked(it,manage.episode?manage.ep:-1):0;
+            char reason[160];
+            snprintf(reason,sizeof(reason),"%s",it && *library_delete_error()?library_delete_error():"Selection changed. Reopen the title.");
             library_unlock();
-            if (!removed) { toast("No files deleted. Check drive permissions."); return; }
+            if (!removed) {
+                toast(reason);
+                B.toast_until=now_seconds()+7;
+                return;
+            }
             leave_detail();
             B.has_feature=0;
             library_scan();
             art_cache_clear();
             online_kick();
-            toast(removed==(manage.episode?1:manage.count)?"Deleted from drive":"Some videos could not be deleted");
+            int expected=manage.episode?1:manage.count;
+            if (removed==expected) toast("Deleted from drive");
+            else {
+                char msg[220];
+                snprintf(msg,sizeof(msg),"Deleted %d of %d. %s",removed,expected,reason);
+                toast(msg);
+                B.toast_until=now_seconds()+7;
+            }
         }
         return;
     }

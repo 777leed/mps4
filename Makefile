@@ -8,8 +8,8 @@
 # See README.md and docs/building.md for how to set up the toolchain and FFmpeg.
 
 TITLE       := cinnamon
-VERSION     := 0.63
-APP_VERSION := 0.6.3
+VERSION     := 0.64
+APP_VERSION := 0.6.4
 TITLE_ID    := CINN00001
 CONTENT_ID  := IV0000-$(TITLE_ID)_00-CINNAMONROLL0000
 
@@ -38,7 +38,7 @@ INCLUDES    := -Iplayer -Isrc -isystem player/third_party
 DEFINES     := -DAPP_VERSION='"$(APP_VERSION)"' \
                -DFONT_UI_FILE='"player/fonts/NotoSans-Regular.ttf"' \
                -DFONT_SUB_FILE='"player/fonts/DejaVuSans-Bold.ttf"'
-CFLAGS      := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -march=btver2 \
+CFLAGS      := -DCINNAMON_PS4 --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -march=btver2 \
                -Wall -Wextra -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include -I$(FFMPEG)/include \
                $(INCLUDES) $(DEFINES)
 LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr \

@@ -1278,7 +1278,7 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
     const char *tip="Up  Seek";
     int tip_w=control>=0 && duration>0 ? ui_text_width(font_m,tip) : 0;
     if (tip_w>0) ui_text(buf,W,hh,W-mx-tip_w,hh-ov(129,R),font_m,tip,OV_SECOND);
-    ui_fit(font_t, title ? title : "", tw-tip_w-ov(control==-2?152:24,R), fitted, sizeof(fitted));
+    ui_fit(font_t, title ? title : "", tw-tip_w-ov(24,R), fitted, sizeof(fitted));
     ui_text(buf, W, hh, tx0, hh - ov(129, R), font_t, fitted, OV_PAPER);
 
     int ty = hh - ov(94, R), th = ov(4, R);
@@ -1435,7 +1435,7 @@ static int64_t input_seek(void *opaque, int64_t offset, int whence)
  * small when the file size is used; MP4 files with the moov atom at the end
  * then fail with "moov atom not found". lseek() is not affected.
  * *net is the Input to pass to close_input(). */
-static int open_input(const char *path, void **net)
+static int open_media(const char *path, void **net, AVFormatContext **fmt)
 {
     *net = NULL;
     Input *in = calloc(1, sizeof(*in));
@@ -1504,8 +1504,8 @@ static int open_input(const char *path, void **net)
         free(in);
         return AVERROR(ENOMEM);
     }
-    P.fmt = avformat_alloc_context();
-    if (!P.fmt) {
+    (*fmt) = avformat_alloc_context();
+    if (!(*fmt)) {
         av_freep(&io->buffer);
         avio_context_free(&io);
         if (in->local)
@@ -1515,15 +1515,15 @@ static int open_input(const char *path, void **net)
         free(in);
         return AVERROR(ENOMEM);
     }
-    P.fmt->pb = io;
+    (*fmt)->pb = io;
 
     char shown[1024];
     if (remote)
         g_setup.files->display_name(path, shown, sizeof(shown));    /* the name helps format detection */
     else
         snprintf(shown, sizeof(shown), "%s", path);
-    int rc = avformat_open_input(&P.fmt, shown, NULL, NULL);
-    if (rc < 0) {                                       /* P.fmt was freed, the I/O part is ours */
+    int rc = avformat_open_input(fmt, shown, NULL, NULL);
+    if (rc < 0) {                                       /* (*fmt) was freed, the I/O part is ours */
         av_freep(&io->buffer);
         avio_context_free(&io);
         if (in->local)
@@ -1537,12 +1537,12 @@ static int open_input(const char *path, void **net)
     return 0;
 }
 
-static void close_input(void *net)
+static void close_media(void *net, AVFormatContext **fmt)
 {
     Input *in = net;
-    AVIOContext *io = (in && P.fmt) ? P.fmt->pb : NULL;
+    AVIOContext *io = (in && (*fmt)) ? (*fmt)->pb : NULL;
 
-    avformat_close_input(&P.fmt);
+    avformat_close_input(fmt);
     if (io) {
         av_freep(&io->buffer);
         avio_context_free(&io);
@@ -1624,6 +1624,7 @@ typedef struct {
     int        own_w, own_h;            /* the video's own size, for "Fit window" */
     const AVFrame *shot;                /* the picture on screen, for a screenshot; NULL: none */
     AVRational shot_sar;
+    const char *media_path;
     const char *shot_name;              /* the video's name */
     int rate_changed;
     double     shot_pos;                /* seconds from the video's start */
@@ -1643,68 +1644,39 @@ static int take_shot(const AVFrame *f, AVRational sar, const char *video, double
     return -1;
 }
 
-/* Stops the film, shows the menu over `frame` (the screen as it is; NULL:
- * black) and starts the film again. Returns how long that took, in
- * microseconds: the clocks stood still meanwhile. */
-/* Keep one clean paused frame. Redraw the control row only on input. */
-/* Render thread only. Keep about six minutes of recently displayed frames.
- * Never open another decoder or seek during D-pad navigation. */
-#define SHOTS 36
-static struct { double time; uint32_t pixels[90][160]; } shots[SHOTS];
-static int shot_count, shot_head;
-static double scrub_target;
-static void remember_frame(const uint32_t *fb,int w,int h,double t)
-{
-    if (!(t>=0) || w<160 || h<90) return;
-    if (shot_count && fabs(t-shots[(shot_head+SHOTS-1)%SHOTS].time)<9.95) return;
-    shots[shot_head].time=t;
-    for(int y=0;y<90;y++) {
-        const uint32_t *row=fb+(size_t)(y*h/90)*w;
-        for(int x=0;x<160;x++) shots[shot_head].pixels[y][x]=row[x*w/160];
-    }
-    shot_head=(shot_head+1)%SHOTS;
-    if (shot_count<SHOTS) shot_count++;
-}
-static void preview_frame(uint32_t *fb,int w,int h,double t)
-{
-    double nearest=5.1;
-    int pick=-1;
-    for(int i=0;i<shot_count;i++) {
-        double d=fabs(t-shots[i].time);
-        if (d<nearest) { nearest=d; pick=i; }
-    }
-    if (pick<0 || w<320 || h<240) return;
-    /* Omit black transitions and keep the preview inside the seek strip. */
-    int visible=0;
-    for (int y=0;y<90;y+=3) for (int x=0;x<160;x+=4) {
-        uint32_t p=shots[pick].pixels[y][x];
-        if ((p&255)>28 || ((p>>8)&255)>28 || ((p>>16)&255)>28) visible++;
-    }
-    if (visible<60) return;
-    int r=ui_ref(w,h), width=ov(128,r), height=ov(72,r);
-    int left=w-ov(96,r)-width, top=h-ov(179,r);
-    if (left<0 || top<0 || top+height>h) return;
-    for (int y=0;y<height;y++) {
-        uint32_t *row=fb+(size_t)(top+y)*w+left;
-        for (int x=0;x<width;x++) row[x]=shots[pick].pixels[y*90/height][x*160/width];
-    }
-}
+#include "seek_preview.h"
 
+static double scrub_target;
 static int timeline_pick(int W,int H,const uint32_t *pixels,
-                         const char *title,double position,double duration,int selected)
+                         const char *title,double position,double duration,int selected,SeekPreview **worker,const char *path)
 {
     unsigned prev=plat_pad();
     int dirty=1, scrub=0;
     double cursor=position;
+    int waiting=0, valid=0;
+    uint64_t repeat_at=0;
     while (!plat_leave()) {
         if (plat_width()!=W || plat_height()!=H) return 0;
+        SeekPreview *p=*worker;
+        if (scrub && waiting && p) {
+            pthread_mutex_lock(&p->lock);
+            if (p->ready==p->request) {
+                waiting=0;
+                valid=p->valid;
+                dirty=1;
+            }
+            pthread_mutex_unlock(&p->lock);
+        }
         if (dirty) {
             uint32_t *fb=plat_backbuffer();
-            memcpy(fb,pixels,(size_t)W*H*sizeof(*fb));
+            if (scrub && valid && p)
+                ui_stretch(fb,W,H,p->pixels,PRE_W,PRE_H);
+            else memcpy(fb,pixels,(size_t)W*H*sizeof(*fb));
             draw_overlay(fb,W,H,scrub?cursor:position,duration,
-                         scrub?"Seek    /    Left or Right  10 s     Cross  Confirm     Circle  Cancel":title,
+                         scrub?(waiting?"Loading preview...":(!valid && cursor!=position)?
+                             "Preview unavailable   /   Cross to seek":
+                             "Seek    /    Left or Right  10 s     Cross  Confirm     Circle  Cancel"):title,
                          scrub?-2:selected,255);
-            if (scrub) preview_frame(fb,W,H,cursor);
             plat_flip();
             dirty=0;
         }
@@ -1712,18 +1684,31 @@ static int timeline_pick(int W,int H,const uint32_t *pixels,
         unsigned pad=plat_pad(), key=pad & ~prev;
         prev=pad;
         if (scrub) {
+            uint64_t now=plat_time_us();
+            unsigned dir=pad&(PAD_LEFT|PAD_RIGHT);
+            if (!dir) repeat_at=0;
+            else if (key&dir) repeat_at=now+400000;
+            else if (repeat_at && now>=repeat_at) { key|=dir; repeat_at=now+160000; }
             if (!key) continue;
             if (key & (PAD_CIRCLE|PAD_DOWN)) scrub=0;
             else if (key & PAD_CROSS) { scrub_target=cursor; return 0; }
             else if (key & (PAD_LEFT|PAD_RIGHT)) {
+                double previous=cursor;
                 cursor+=(key&PAD_RIGHT)?10:-10;
                 if (cursor>duration-5) cursor=duration-5;
                 if (cursor<0) cursor=0;
+                if (cursor==previous) continue;
+                valid=0;
+                waiting=cursor!=position && p;
+                if (waiting) preview_request(p,cursor);
             }
             dirty=1;
             continue;
         }
         if ((key & PAD_UP) && duration>0 && position>=0) {
+            if (!*worker) *worker=preview_start(path,P.vidx);
+            waiting=valid=0;
+            repeat_at=0;
             cursor=position; scrub=dirty=1; continue;
         }
         if (key & PAD_CIRCLE) return 0;
@@ -1788,6 +1773,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
 
     char title[320];
     video_title(m->shot_name,title,sizeof(title));
+    SeekPreview *worker=NULL;
     int control=0;
     for (;;) {
         char track[160]="";
@@ -1797,7 +1783,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
         int stream=m->audio_pick>=0?m->audio_pick:m->audio_now;
         if (stream>=0) track_name(stream,track,sizeof(track));
         snprintf(audio_status,sizeof(audio_status),"Audio  %.66s",stream<0?"Off":track);
-        control=timeline_pick(W,H,still,title,m->shot_pos,duration,control);
+        control=timeline_pick(W,H,still,title,m->shot_pos,duration,control,&worker,m->media_path);
         if (!control || plat_leave()) break;
         if (control>=5) { want_next=has_next && control==5; m->leave=1; break; }
         if (control==3) {
@@ -1959,6 +1945,7 @@ static uint64_t pause_menu(PauseMenu *m, const uint32_t *frame, double duration)
             break;
         }
     }
+    preview_stop(worker);
     free(still);
 
     uint64_t t1 = plat_time_us();
@@ -2013,7 +2000,6 @@ static void resume_write(const char *name, double seconds)
 
 int player_run_from(const char *path, double max_seconds, double start_seconds, PlayerStats *stats)
 {
-    shot_count=shot_head=0;
     scrub_target=-1;
     speed=100; want_next=auto_next=0; sub_ms=audio_ms=0;
     pthread_t demux_t, video_t, audio_t;
@@ -2032,7 +2018,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
     if (stats)
         *stats = st;
 
-    rc = open_input(path, &net);
+    rc = open_media(path, &net, &P.fmt);
     if (rc < 0) {
         osd_log("cannot open file: %s", av_err2str(rc));
         return -1;
@@ -2041,7 +2027,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
     rc = avformat_find_stream_info(P.fmt, NULL);
     if (rc < 0) {
         osd_log("cannot read stream info: %s", av_err2str(rc));
-        close_input(net);
+        close_media(net,&P.fmt);
         return -1;
     }
 
@@ -2052,7 +2038,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
 
     if (P.vidx < 0) {
         osd_log("no video stream in this file");
-        close_input(net);
+        close_media(net,&P.fmt);
         return -1;
     }
 
@@ -2065,7 +2051,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
 
     P.vdec = open_decoder(vst, big ? g_setup.video_threads_hd : g_setup.video_threads);
     if (!P.vdec) {
-        close_input(net);
+        close_media(net,&P.fmt);
         return -1;
     }
     const char *pix = av_get_pix_fmt_name(vst->codecpar->format);
@@ -2191,7 +2177,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
     uint64_t menu_wanted = 0;                       /* when pause was requested; 0 = not */
     PauseMenu menu = { .sub_sel = &sub_sel, .have_ext = have_ext, .n_subs = n_subs, .n_audio = n_audio,
                        .sub_tracks = sub_tracks, .audio_tracks = audio_tracks, .audio_pick = -1,
-                       .shot_sar = vst->sample_aspect_ratio, .shot_name = resume_name };
+                       .shot_sar = vst->sample_aspect_ratio, .media_path = path, .shot_name = resume_name };
 
     for (;;) {
         QFrame qf = { 0 };
@@ -2644,7 +2630,6 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
         if (st.frames_shown > 48 && fabs(diff) * 1000.0 > st.max_abs_av_diff_ms)
             st.max_abs_av_diff_ms = fabs(diff) * 1000.0;
 
-        if (!seeking) remember_frame(fb,W,H,qf.pts-file_start);
         /* Diagnostics line, refreshed once a second. */
         if (now - last_stat >= 1000000) {
             fps_now = shown_this_sec;
@@ -2755,7 +2740,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
     pics_clear();
     if (have_ext)
         extsub_free(&ext_sub);
-    close_input(net);
+    close_media(net,&P.fmt);
     pthread_mutex_destroy(&P.lock);
     pthread_cond_destroy(&P.cond);
 

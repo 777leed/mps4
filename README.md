@@ -30,7 +30,7 @@ Episodes play in season and episode order. Use `S02E03` for reliable ordering. U
 
 **Library** — L1 / R1 switch tabs · Cross selects · Square plays · Triangle toggles favorites in Browse or Details · Circle goes back  
 **Playback** — Cross pauses or resumes · Circle shows the timeline · Left / Right seek  
-**Paused** — Left / Right choose a control · Cross confirms · Up opens seek mode · Circle cancels seeking
+**Paused** — Left / Right choose a control · Cross confirms · Up opens seek mode · Left / Right preview in 10-second steps · Cross jumps · Circle restores the paused picture
 
 For episode artwork, put `S01E01-thumb.jpg` beside `S01E01.mkv` using the same filename stem.
 

@@ -117,9 +117,24 @@ jobs:
             echo "Download **Cinnamonroll-PKG** from the Artifacts section of this run."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  seek-test:
+    name: Check paused seek frames
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev
+          gcc -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -Iplayer tools/seek_test.c -o /tmp/seek-test -lavformat -lavcodec -lswscale -lavutil -lm -lpthread
+          ffmpeg -loglevel error -f lavfi -i color=red:s=320x180:r=12:d=10 -f lavfi -i color=lime:s=320x180:r=12:d=10 -f lavfi -i color=blue:s=320x180:r=12:d=10 -filter_complex 'concat=n=3:v=1:a=0' -c:v libx264 -g 180 -sc_threshold 0 /tmp/test.mp4
+          ffmpeg -loglevel error -i /tmp/test.mp4 -c copy /tmp/test.mkv
+          /tmp/seek-test /tmp/test.mp4
+          /tmp/seek-test /tmp/test.mkv
+
   release:
     name: Publish versioned cinnamon update
-    needs: build
+    needs: [build, seek-test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

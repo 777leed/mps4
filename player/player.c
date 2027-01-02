@@ -127,7 +127,7 @@ static void flip_picture(uint32_t *fb, int W, int x, int y, int w, int h, int ac
 }
 
 /* Kept from one run of the program to the next, in settings.txt. */
-static int has_next, want_next;
+static int has_next, want_next, auto_next;
 void player_set_next(int available) { has_next=available; }
 int player_next_requested(void) { return want_next; }
 static char cc_status[80]="CC off", audio_status[80]="Audio";
@@ -1114,6 +1114,55 @@ static int ov(int v, int R) { int s = (v * R + 540) / 1080; return s < 1 ? 1 : s
 #define OV_APRICOT  0xFFF2AB79u
 #define OV_MDOT     "\xC2\xB7"
 
+/* Called after decoder shutdown. A manual Next skips the timer. */
+int player_confirm_next(int season,int episode)
+{
+    if (!want_next || plat_leave()) return 0;
+    if (!auto_next) return 1;
+    const int w=plat_width(), h=plat_height(), r=ui_ref(w,h);
+    if (r<240) return 0;
+    int width=ov(548,r), height=ov(198,r);
+    int x=w-ov(96,r)-width, y=h-ov(68,r)-height;
+    int pad=ov(26,r), gap=ov(16,r), button=(width-2*pad-gap)/2;
+    int play=0, last=-1;
+    unsigned prev=plat_pad();
+    uint64_t start=plat_time_us();
+    while (!plat_leave()) {
+        if (plat_width()!=w || plat_height()!=h) return 0;
+        unsigned held=plat_pad(), key=held & ~prev;
+        prev=held;
+        if (key&PAD_CIRCLE) return 0;
+        if (key&(PAD_LEFT|PAD_RIGHT)) {
+            play=(key&PAD_RIGHT)!=0;
+            last=-1;
+        }
+        if (key&PAD_CROSS) return play;
+        uint64_t elapsed=plat_time_us()-start;
+        if (elapsed>=5000000ULL) return 1;
+        int seconds=5-(int)(elapsed/1000000ULL);
+        if (seconds!=last) {
+            uint32_t *fb=plat_backbuffer();
+            char title[96];
+            snprintf(title,sizeof(title),"Next episode in %d s",seconds);
+            ui_round_box(fb,w,h,x,y,width,height,ov(20,r),OV_INK);
+            ui_text(fb,w,h,x+pad,y+ov(46,r),ov(32,r),title,OV_PAPER);
+            snprintf(title,sizeof(title),"Season %d   " OV_MDOT "   Episode %d",season,episode);
+            ui_text(fb,w,h,x+pad,y+ov(87,r),ov(25,r),title,OV_APRICOT);
+            for (int i=0;i<2;i++) {
+                const char *label=i?"Play now":"Cancel";
+                int bx=x+pad+i*(button+gap), by=y+ov(115,r), font=ov(26,r);
+                ui_round_box(fb,w,h,bx,by,button,ov(57,r),ov(12,r),i==play?OV_PAPER:OV_RAISED);
+                ui_text(fb,w,h,bx+(button-ui_text_width(font,label))/2,by+ov(38,r),
+                        font,label,i==play?OV_INK:OV_PAPER);
+            }
+            plat_flip();
+            last=seconds;
+        }
+        plat_sleep_us(10000);
+    }
+    return 0;
+}
+
 static int overlay_reduced_motion(void)
 {
     static int cached = -1;
@@ -1229,7 +1278,7 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
     const char *tip="Up  Seek";
     int tip_w=control>=0 && duration>0 ? ui_text_width(font_m,tip) : 0;
     if (tip_w>0) ui_text(buf,W,hh,W-mx-tip_w,hh-ov(129,R),font_m,tip,OV_SECOND);
-    ui_fit(font_t, title ? title : "", tw-tip_w-ov(24,R), fitted, sizeof(fitted));
+    ui_fit(font_t, title ? title : "", tw-tip_w-ov(control==-2?152:24,R), fitted, sizeof(fitted));
     ui_text(buf, W, hh, tx0, hh - ov(129, R), font_t, fitted, OV_PAPER);
 
     int ty = hh - ov(94, R), th = ov(4, R);
@@ -1625,11 +1674,19 @@ static void preview_frame(uint32_t *fb,int w,int h,double t)
         if (d<nearest) { nearest=d; pick=i; }
     }
     if (pick<0 || w<320 || h<240) return;
-    int width=w/5, height=width*9/16;
-    if(height>h/3) return;
-    for(int y=0;y<height;y++) {
-        uint32_t *row=fb+(size_t)(y+h/4)*w+(w-width)/2;
-        for(int x=0;x<width;x++) row[x]=shots[pick].pixels[y*90/height][x*160/width];
+    /* Omit black transitions and keep the preview inside the seek strip. */
+    int visible=0;
+    for (int y=0;y<90;y+=3) for (int x=0;x<160;x+=4) {
+        uint32_t p=shots[pick].pixels[y][x];
+        if ((p&255)>28 || ((p>>8)&255)>28 || ((p>>16)&255)>28) visible++;
+    }
+    if (visible<60) return;
+    int r=ui_ref(w,h), width=ov(128,r), height=ov(72,r);
+    int left=w-ov(96,r)-width, top=h-ov(179,r);
+    if (left<0 || top<0 || top+height>h) return;
+    for (int y=0;y<height;y++) {
+        uint32_t *row=fb+(size_t)(top+y)*w+left;
+        for (int x=0;x<width;x++) row[x]=shots[pick].pixels[y*90/height][x*160/width];
     }
 }
 
@@ -1644,10 +1701,10 @@ static int timeline_pick(int W,int H,const uint32_t *pixels,
         if (dirty) {
             uint32_t *fb=plat_backbuffer();
             memcpy(fb,pixels,(size_t)W*H*sizeof(*fb));
-            if (scrub) preview_frame(fb,W,H,cursor);
             draw_overlay(fb,W,H,scrub?cursor:position,duration,
                          scrub?"Seek    /    Left or Right  10 s     Cross  Confirm     Circle  Cancel":title,
                          scrub?-2:selected,255);
+            if (scrub) preview_frame(fb,W,H,cursor);
             plat_flip();
             dirty=0;
         }
@@ -1958,7 +2015,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
 {
     shot_count=shot_head=0;
     scrub_target=-1;
-    speed=100; want_next=0; sub_ms=audio_ms=0;
+    speed=100; want_next=auto_next=0; sub_ms=audio_ms=0;
     pthread_t demux_t, video_t, audio_t;
     Scaler scaler = { 0 };
     PlayerStats st = { 0 };
@@ -2389,7 +2446,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             }
             if (done) {
                 ended = 1;
-                if (has_next && clean_end && !g_repeat && !failed && !plat_leave()) want_next=1;
+                if (has_next && clean_end && !g_repeat && !failed && !plat_leave()) want_next=auto_next=1;
                 break;
             }
             if (st.frames_shown == 0 && now - startup_at > 15000000) {

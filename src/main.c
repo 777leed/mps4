@@ -103,6 +103,7 @@ int main(int argc, char **argv)
         }
         advance = 0;
         next[0] = 0;
+        int next_season=0, next_episode=0;
         library_lock();
         Library *lib = library_get();
         for (int i=0; i<lib->count && !next[0]; i++) {
@@ -112,6 +113,8 @@ int main(int argc, char **argv)
                     for (int k=j+1;k<show->n_eps;k++) {
                         if (show->eps[k].season==show->eps[j].season &&
                             show->eps[k].episode==show->eps[j].episode) continue;
+                        next_season=show->eps[k].season;
+                        next_episode=show->eps[k].episode;
                         snprintf(next,sizeof(next),"%s",show->eps[k].path);
                         break;
                     }
@@ -132,8 +135,8 @@ int main(int argc, char **argv)
         if (rc == 0) {
             double dur = stats.duration_seconds > 0.0 ? stats.duration_seconds : 0.0;
             double pos = stats.final_position > 0.0 ? stats.final_position : 0.0;
-            advance = player_next_requested();
             history_update(path, pos, dur, stats.reached_end ? 1 : 0);
+            advance = next[0] && player_confirm_next(next_season,next_episode);
         } else if (!file_present(path)) {
             browser_notice("This file has moved or been removed.",
                            "Rescan the library, or open Files to check /data/video.", 1);

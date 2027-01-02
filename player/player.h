@@ -72,6 +72,7 @@ int player_run(const char *path, double max_seconds, PlayerStats *stats);
  * from its own library history. */
 void player_set_next(int available);
 int player_next_requested(void);
+int player_confirm_next(int season,int episode);
 int player_run_from(const char *path, double max_seconds, double start_seconds, PlayerStats *stats);
 
 #endif

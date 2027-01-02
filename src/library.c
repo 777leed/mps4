@@ -485,19 +485,51 @@ static void episode_add(LibItem *it, const char *path, const char *title, int se
     e->episode = episode;
 }
 
+/* Scanning uses the same stat path as Files. Deletion still requires
+ * independent no-link checks on every component in safe_video(). */
+static char scan_warning[120];
+const char *library_scan_warning(void) { return scan_warning; }
+
+static void scan_error(const char *path,int code)
+{
+    if (*scan_warning) return;
+    snprintf(scan_warning,sizeof(scan_warning),"Scan incomplete (error %d). Press Square for Files or Cross to retry.",code);
+    osd_log("library: cannot read %s (errno %d)",path,code);
+}
+
+static struct dirent *scan_next(DIR *d,const char *dir)
+{
+    errno=0;
+    struct dirent *entry=readdir(d);
+    if (!entry && errno) scan_error(dir,errno);
+    return entry;
+}
+
+static int scan_entry(const char *dir,const struct dirent *de,char *path,struct stat *st)
+{
+#ifdef DT_LNK
+    if (de->d_type==DT_LNK) return 0;
+#endif
+    int n=snprintf(path,1200,"%s/%s",dir,de->d_name);
+    if (n<0 || n>=1200) { scan_error(dir,ENAMETOOLONG); return 0; }
+    if (stat(path,st)!=0) { scan_error(path,errno); return 0; }
+    return 1;
+}
+
 static void collect_episodes(LibItem *it, const char *dir, int season_hint, int depth)
 {
     DIR *d;
     struct dirent *de;
     char full[1600];
 
-    if (depth > 5 || !(d = opendir(dir)))
-        return;
-    while ((de = readdir(d)) != NULL) {
+    if (depth>5) return;
+    d=opendir(dir);
+    if (!d) { scan_error(dir,errno); return; }
+    while ((de = scan_next(d,dir)) != NULL) {
         struct stat st;
         if (de->d_name[0] == '.')
             continue;
-        if (snprintf(full,sizeof(full),"%s/%s",dir,de->d_name)>=1200 || lstat(full,&st)!=0)
+        if (!scan_entry(dir,de,full,&st))
             continue;
         if (S_ISDIR(st.st_mode)) {
             int hint = season_from_dirname(de->d_name);
@@ -723,6 +755,7 @@ void library_scan(void)
 
     memset(&build, 0, sizeof(build));
     g_build = &build;
+    scan_warning[0]=0;
 
     snprintf(root, sizeof(root), "%s", root_dir());
     size_t rn = strlen(root);
@@ -730,25 +763,18 @@ void library_scan(void)
         root[--rn] = '\0';
     d = opendir(root);
     if (!d) {
-        osd_log("library: cannot open %s (%s)", root, strerror(errno));
-        library_lock();
-        for (int i = 0; i < g_lib.count; i++)
-            free(g_lib.items[i].eps);
-        free(g_lib.items);
-        g_lib.items = NULL;
-        g_lib.count = g_lib.cap = 0;
-        library_unlock();
+        scan_error(root,errno);
         g_build = &g_lib;
         return;
     }
 
-    while ((de = readdir(d)) != NULL) {
+    while ((de = scan_next(d,root)) != NULL) {
         char full[1600];
         struct stat st;
         if (de->d_name[0] == '.' || strcasecmp(de->d_name, "System Volume Information") == 0 ||
             strcasecmp(de->d_name, "$RECYCLE.BIN") == 0)
             continue;
-        if (snprintf(full,sizeof(full),"%s/%s",root,de->d_name)>=1200 || lstat(full,&st)!=0)
+        if (!scan_entry(root,de,full,&st))
             continue;
         if (S_ISDIR(st.st_mode)) {
             int year = 0;
@@ -847,6 +873,11 @@ void library_scan(void)
             library_art_path(key,0,ep->still,sizeof(ep->still));
             if (!file_exists(ep->still)) ep->still[0]=0;
         }
+    }
+    if (*scan_warning && !build.count) {
+        free(build.items);
+        g_build=&g_lib;
+        return;
     }
     if (build.count>1) qsort(build.items,build.count,sizeof(LibItem),by_item_title);
     library_lock();

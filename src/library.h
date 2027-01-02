@@ -47,6 +47,7 @@ typedef struct {
 int library_rename_locked(LibItem *it,int ep,const char *name);
 int library_delete_locked(LibItem *it,int ep);
 void library_init(void);        /* create cache folders and scan /data/video */
+const char *library_scan_warning(void);
 void library_scan(void);        /* rescan /data/video, keeping cached metadata */
 Library *library_get(void);
 void library_lock(void);

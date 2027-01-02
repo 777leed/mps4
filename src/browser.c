@@ -878,8 +878,8 @@ static const char *hero_overview_text(const LibItem *hi)
 static void home_draw_empty(uint32_t *fb, int W, int H, uint64_t now)
 {
     focus_apply(focus_make(90, 0, 0, 0), now);
-    uk_text(fb, W, H, 64, 326, UK_T_PAGE, "Your library is empty", UK_PAPER);
-    uk_text(fb, W, H, 64, 364, UK_T_BODY, "Add a film or series folder to /data/video.", UK_SECONDARY);
+    uk_text(fb, W, H, 64, 326, UK_T_PAGE, *library_scan_warning() ? "Library scan failed" : "Your library is empty", UK_PAPER);
+    uk_text(fb, W, H, 64, 364, UK_T_BODY, *library_scan_warning() ? library_scan_warning() : "Add a film or series folder to /data/video.", UK_SECONDARY);
 }
 
 static void draw_continue_card(uint32_t *fb, int W, int H, const ContCard *c, const LibItem *it,
@@ -1132,7 +1132,7 @@ static void home_input(unsigned pressed)
         library_scan();
             online_kick();
             art_cache_clear();
-            toast("Library rescanned");
+            toast(*library_scan_warning() ? "Scan incomplete. Check log.txt" : "Library rescanned");
         } else if (pressed & PAD_SQUARE) {
             open_files();
         }
@@ -1357,8 +1357,8 @@ static int build_search_locked(const char *query, int *out, int max)
 
 static void draw_empty_library(uint32_t *fb, int W, int H)
 {
-    uk_text(fb, W, H, 64, 300, UK_T_PAGE, "Your library is empty", UK_PAPER);
-    uk_text(fb, W, H, 64, 340, UK_T_BODY, "Add a film or series folder to /data/video.", UK_SECONDARY);
+    uk_text(fb, W, H, 64, 300, UK_T_PAGE, *library_scan_warning() ? "Library scan failed" : "Your library is empty", UK_PAPER);
+    uk_text(fb, W, H, 64, 340, UK_T_BODY, *library_scan_warning() ? library_scan_warning() : "Add a film or series folder to /data/video.", UK_SECONDARY);
 }
 
 /* --- Browse -------------------------------------------------------------- */
@@ -1489,7 +1489,7 @@ static void browse_input(unsigned pressed)
         library_scan();
             online_kick();
             art_cache_clear();
-            toast("Library rescanned");
+            toast(*library_scan_warning() ? "Scan incomplete. Check log.txt" : "Library rescanned");
         } else if (pressed & PAD_SQUARE) {
             open_files();
         }
@@ -1684,7 +1684,7 @@ static void search_input(unsigned pressed)
         library_scan();
             online_kick();
             art_cache_clear();
-            toast("Library rescanned");
+            toast(*library_scan_warning() ? "Scan incomplete. Check log.txt" : "Library rescanned");
         } else if (pressed & PAD_SQUARE) {
             open_files();
         }
@@ -2416,7 +2416,7 @@ static void settings_activate(int row)
             n = library_get()->count;
             library_unlock();
             snprintf(msg, sizeof(msg), "Library rescanned - %d title%s", n, n == 1 ? "" : "s");
-            toast(msg);
+            toast(*library_scan_warning() ? "Scan incomplete. Check log.txt" : msg);
         }
         break;
     case 4:
@@ -2627,7 +2627,7 @@ static void files_draw(uint32_t *fb, int W, int H)
     }
     if (B.files_count == 0) {
         uk_text(fb, W, H, 64, 260, UK_T_HEADING, "This folder is empty.", UK_PAPER);
-        uk_text(fb, W, H, 64, 298, UK_T_BODY, "Add a film or series folder to /data/video.", UK_SECONDARY);
+        uk_text(fb, W, H, 64, 298, UK_T_BODY, *library_scan_warning() ? library_scan_warning() : "Add a film or series folder to /data/video.", UK_SECONDARY);
         uk_text(fb, W, H, 64, 330, UK_T_META, "Press Circle to go back, or Square to refresh.", UK_QUIET);
         return;
     }
@@ -3301,7 +3301,7 @@ void browser_notice(const char *title, const char *detail, int missing)
         library_scan();
             online_kick();
             art_cache_clear();
-            toast("Library rescanned");
+            toast(*library_scan_warning() ? "Scan incomplete. Check log.txt" : "Library rescanned");
             return;
         }
         if (missing && (pressed & PAD_SQUARE)) {

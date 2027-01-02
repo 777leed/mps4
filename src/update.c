@@ -111,6 +111,19 @@ static int stage(const Package *pkg,const char *bytes,size_t len)
     return 1;
 }
 
+static int check_source(const char *url,Package *pkg,char *error)
+{
+    char *body=NULL;
+    size_t len=0;
+    if (plat_update_get(url,&body,&len,256*1024,error)) return -1;
+    Json *root=body?json_parse(body,len):NULL;
+    int result=root?parse_release(root,pkg):-1;
+    if (result<0) strcpy(error,"Invalid release data");
+    json_free(root);
+    free(body);
+    return result;
+}
+
 static void *worker(void *unused)
 {
     (void)unused;
@@ -123,17 +136,22 @@ static void *worker(void *unused)
     const char *message=NULL;
     int found=0;
     if (!plat_network_online()) message="Offline. Connect to the internet and try again.";
-    else if (plat_http_request(url,NULL,NULL,0,NULL,&body,&len,
-             downloading?(size_t)pkg.size+1:256*1024,30000)!=0 || !body)
-        message="GitHub request failed. Check network, console clock and TLS.";
-    else if (downloading) {
-        if (!verified(&pkg,body,len)) message="Wrong package or checksum. Download discarded.";
+    char detail[180],first[64],second[64];
+    if (!message && downloading) {
+        if (plat_update_get(url,&body,&len,(size_t)pkg.size+1,first)) {
+            snprintf(detail,sizeof(detail),"Download failed: %s",first);
+            message=detail;
+        } else if (!verified(&pkg,body,len)) message="Wrong package or checksum. Download discarded.";
         else if (!stage(&pkg,body,len)) message="Cannot save to /data/pkg. Check permissions and free space.";
-    } else {
-        Json *root=json_parse(body,len);
-        found=parse_release(root,&pkg);
-        json_free(root);
-        if (found<0) message="No verified stable cinnamon package in this release.";
+    } else if (!message) {
+        found=check_source(LATEST,&pkg,first);
+        if (found<0) {
+            found=check_source("https://github.com/777leed/mps4/releases/latest/download/update.json",&pkg,second);
+            if (found<0) {
+                snprintf(detail,sizeof(detail),"API: %s  /  Release: %s",first,second);
+                message=detail;
+            }
+        }
     }
     free(body);
     pthread_mutex_lock(&guard);

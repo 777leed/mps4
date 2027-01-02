@@ -145,4 +145,7 @@ jobs:
           sha256sum -c pkg.sha256
           mv IV0000-CINN00001_00-CINNAMONROLL0000.pkg cinnamon.pkg
           sha256sum cinnamon.pkg > cinnamon.sha256
-          gh release create "$tag" cinnamon.pkg cinnamon.sha256 --target "$GITHUB_SHA" --title "cinnamon $version" --notes "PS4 package for cinnamon $version. Install through GoldHEN."
+          jq -n --arg tag "$tag" --arg hash "sha256:$(cut -d ' ' -f1 cinnamon.sha256)" \
+            --argjson size "$(stat -c %s cinnamon.pkg)" \
+            '{tag_name:$tag,draft:false,prerelease:false,assets:[{name:"cinnamon.pkg",size:$size,digest:$hash}]}' > update.json
+          gh release create "$tag" cinnamon.pkg cinnamon.sha256 update.json --target "$GITHUB_SHA" --title "cinnamon $version" --notes "PS4 package for cinnamon $version. Install through GoldHEN."

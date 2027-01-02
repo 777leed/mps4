@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include <orbis/libkernel.h>
@@ -382,7 +383,7 @@ void plat_sleep_us(unsigned us)
 
 /* --- network: optional metadata and artwork only ------------------------- */
 
-#define NET_SSL_POOL (0x40000)
+#define NET_SSL_POOL (0x100000)
 
 static pthread_mutex_t g_http_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_net_mem = -1, g_ssl_ctx = -1, g_http_ctx = -1;
@@ -450,9 +451,47 @@ int plat_network_online(void)
     return 0;
 }
 
-int plat_http_request(const char *url, const char *content_type, const void *body, size_t body_len,
-                      const char *authorization, char **data, size_t *len, size_t max_len, int timeout_ms)
+/* These two OpenOrbis declarations omit arguments. Use typed aliases. */
+extern int update_redirect(int id,int enable) __asm__("sceHttpSetAutoRedirect");
+extern int update_header_size(int id,size_t bytes) __asm__("sceHttpSetResponseHeaderMaxSize");
+
+static int trusted_url(const char *url)
 {
+    static const char *hosts[]={"https://api.github.com/","https://github.com/",
+        "https://release-assets.githubusercontent.com/","https://objects.githubusercontent.com/"};
+    for (int i=0;i<4;i++) if (!strncmp(url,hosts[i],strlen(hosts[i]))) return 1;
+    return 0;
+}
+
+static int redirect_target(int req,char *out,size_t cap)
+{
+    char *h=NULL;
+    size_t len=0;
+    if (sceHttpGetAllResponseHeaders(req,&h,&len)<0 || !h) return 0;
+    const char *end=h+len;
+    while (h<end) {
+        char *nl=memchr(h,'\n',(size_t)(end-h));
+        const char *stop=nl?nl:end;
+        if (stop-h>=9 && !strncasecmp(h,"location:",9)) {
+            h+=9;
+            while (h<stop && (*h==' ' || *h=='\t')) h++;
+            while (stop>h && (stop[-1]=='\r' || stop[-1]==' ' || !stop[-1])) stop--;
+            if (stop<=h || (size_t)(stop-h)>=cap) return 0;
+            memcpy(out,h,stop-h);
+            out[stop-h]=0;
+            return trusted_url(out);
+        }
+        if (!nl) break;
+        h=nl+1;
+    }
+    return 0;
+}
+
+static int request_once(const char *url, const char *content_type, const void *body, size_t body_len,
+                      const char *authorization, char **data, size_t *len, size_t max_len, int timeout_ms, char *error, char *next)
+{
+    const char *step="init";
+    int result=-1;
     int tpl = -1, conn = -1, req = -1, rc, status = 0;
     char *buf = NULL;
     size_t used = 0, cap = 0;
@@ -464,21 +503,25 @@ int plat_http_request(const char *url, const char *content_type, const void *bod
     if (http_ensure() < 0)
         goto fail;
 
+    step="template";
     tpl = sceHttpCreateTemplate(g_http_ctx, "Cinnamonroll/0.2 (PS4)", ORBIS_HTTP_VERSION_1_1, 1);
     if (tpl < 0)
         goto fail;
-    /* Never relax TLS verification on the update channel. */
-    if (strncmp(url,"https://api.github.com/",sizeof("https://api.github.com/")-1) &&
-        strncmp(url,"https://github.com/",sizeof("https://github.com/")-1))
-        sceHttpsSetSslCallback(tpl, ssl_accept, NULL);
+    if (error) {
+        step="redirect policy";
+        result=update_redirect(tpl,0);
+        if (result<0) goto fail;
+    } else if (!trusted_url(url)) sceHttpsSetSslCallback(tpl,ssl_accept,NULL);
     sceHttpSetConnectTimeOut(tpl, timeout_us);
     sceHttpSetRecvTimeOut(tpl, timeout_us);
     sceHttpSetSendTimeOut(tpl, timeout_us);
     sceHttpSetResolveTimeOut(tpl, timeout_us);
 
+    step="connect";
     conn = sceHttpCreateConnectionWithURL(tpl, url, 1);
     if (conn < 0)
         goto fail;
+    step="request";
     if (body && body_len > 0) {
         req = sceHttpCreateRequestWithURL(conn, ORBIS_METHOD_POST, url, (uint64_t)body_len);
         if (req >= 0)
@@ -490,11 +533,24 @@ int plat_http_request(const char *url, const char *content_type, const void *bod
         goto fail;
     if (authorization && *authorization)
         sceHttpAddRequestHeader(req, "Authorization", authorization, 0);
-    rc = sceHttpSendRequest(req, body, body_len);
+    if (error) {
+        update_header_size(req,32768);
+        sceHttpAddRequestHeader(req,"Accept-Encoding","identity",0);
+        if (!strncmp(url,"https://api.github.com/",23))
+            sceHttpAddRequestHeader(req,"Accept","application/vnd.github+json",0);
+    }
+    step="send";
+    result=rc = sceHttpSendRequest(req, body, body_len);
     if (rc < 0)
         goto fail;
-    if (sceHttpGetStatusCode(req, &status) < 0 || status < 200 || status >= 300)
+    step="status";
+    result=sceHttpGetStatusCode(req,&status);
+    if (result<0 || status<200 || status>=300) {
+        if (error && (status==301 || status==302 || status==303 || status==307 || status==308))
+            redirect_target(req,next,4096);
         goto fail;
+    }
+    step="size limit";
 
     for (;;) {
         int n;
@@ -508,8 +564,7 @@ int plat_http_request(const char *url, const char *content_type, const void *bod
                     goto fail;
             }
             grown = realloc(buf, ncap);
-            if (!grown)
-                goto fail;
+            if (!grown) { step="memory"; goto fail; }
             buf = grown;
             cap = ncap;
         }
@@ -523,8 +578,7 @@ int plat_http_request(const char *url, const char *content_type, const void *bod
         if (room == 0)
             goto fail;
         n = sceHttpReadData(req, buf + used, (uint32_t)room);
-        if (n < 0)
-            goto fail;
+        if (n < 0) { step="read"; result=n; goto fail; }
         if (n == 0)
             break;
         used += (size_t)n;
@@ -541,6 +595,16 @@ int plat_http_request(const char *url, const char *content_type, const void *bod
     return 0;
 
 fail:
+    if (error) {
+        if (status>=300) snprintf(error,64,"HTTP %d",status);
+        else {
+            if (tpl<0) result=tpl;
+            else if (conn<0 && !strcmp(step,"connect")) result=conn;
+            else if (req<0 && !strcmp(step,"request")) result=req;
+            snprintf(error,64,"%s 0x%08X",step,(unsigned)result);
+        }
+        if (!*next) osd_log("update: %s",error);
+    }
     free(buf);
     if (req >= 0)
         sceHttpDeleteRequest(req);
@@ -549,5 +613,27 @@ fail:
     if (tpl >= 0)
         sceHttpDeleteTemplate(tpl);
     pthread_mutex_unlock(&g_http_lock);
+    return -1;
+}
+
+int plat_http_request(const char *url,const char *content_type,const void *body,size_t body_len,
+                      const char *authorization,char **data,size_t *len,size_t max_len,int timeout_ms)
+{
+    return request_once(url,content_type,body,body_len,authorization,data,len,max_len,timeout_ms,NULL,NULL);
+}
+
+int plat_update_get(const char *url,char **data,size_t *len,size_t limit,char *error)
+{
+    char links[2][4096];
+    *data=NULL; *len=0;
+    strcpy(error,"Invalid update URL");
+    for (int i=0;i<5 && trusted_url(url);i++) {
+        char *next=links[i%2];
+        next[0]=0;
+        if (!request_once(url,NULL,NULL,0,NULL,data,len,limit,30000,error,next)) return 0;
+        if (!*next) return -1;
+        url=next;
+    }
+    strcpy(error,"Redirect refused");
     return -1;
 }

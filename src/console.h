@@ -30,4 +30,5 @@ int plat_network_online(void);
 int plat_http_request(const char *url, const char *content_type, const void *body, size_t body_len,
                       const char *authorization, char **data, size_t *len, size_t max_len, int timeout_ms);
 
+int plat_update_get(const char *url,char **data,size_t *len,size_t limit,char *error);
 #endif

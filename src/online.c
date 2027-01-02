@@ -240,6 +240,20 @@ static int tmdb_url(const char *endpoint, const char *query, int year, int year_
     return 1;
 }
 
+/* Match any provider spelling. A loose search result alone isn't evidence
+ * that a shortened query refers to the same work. */
+static int same_name(const char *a,const char *b)
+{
+    if (!a || !b || !*b) return 0;
+    for (;;) {
+        while (*a && (unsigned char)*a<128 && !isalnum((unsigned char)*a)) a++;
+        while (*b && (unsigned char)*b<128 && !isalnum((unsigned char)*b)) b++;
+        if (tolower((unsigned char)*a)!=tolower((unsigned char)*b)) return 0;
+        if (!*a) return 1;
+        a++; b++;
+    }
+}
+
 static int tmdb_lookup(int kind, const char *title, int want_year, int *reachable, Match *m)
 {
     char url[1600], auth[400], *data = NULL;
@@ -265,7 +279,8 @@ static int tmdb_lookup(int kind, const char *title, int want_year, int *reachabl
         const char *overview = json_string(json_get(item, "overview"));
         const char *poster = json_string(json_get(item, "poster_path"));
         const char *backdrop = json_string(json_get(item, "backdrop_path"));
-        if (name && *name) {
+        if (same_name(title,name) || same_name(title,json_string(json_get(item,
+                kind==LIB_SHOW?"original_name":"original_title")))) {
             m->found = 1;
             m->year = date ? atoi(date) : 0;
             clean_text(overview, m->overview, sizeof(m->overview));
@@ -292,7 +307,7 @@ static int anilist_lookup(const char *title, int *reachable, Match *m)
 
     json_escape(title, escaped, sizeof(escaped));
     snprintf(body, sizeof(body),
-             "{\"query\":\"query($s:String){Media(search:$s,type:ANIME){title{english romaji} "
+             "{\"query\":\"query($s:String){Media(search:$s,type:ANIME){title{english romaji native} "
              "startDate{year} description(asHtml:false) coverImage{extraLarge large} bannerImage}}\","
              "\"variables\":{\"s\":\"%s\"}}", escaped);
     if (!http_post_json("https://graphql.anilist.co", body, &data, &len, JSON_MAX, 9000, reachable))
@@ -316,7 +331,8 @@ static int anilist_lookup(const char *title, int *reachable, Match *m)
         if (!poster || !*poster)
             poster = json_string(json_get(cover, "large"));
         const char *banner = json_string(json_get(media, "bannerImage"));
-        if (name && *name) {
+        if (same_name(title,name) || same_name(title,json_string(json_get(tobj,"romaji"))) ||
+            same_name(title,json_string(json_get(tobj,"native")))) {
             m->found = 1;
             m->year = yr;
             clean_text(desc, m->overview, sizeof(m->overview));
@@ -377,7 +393,8 @@ static int jikan_lookup(const char *title, int *reachable, Match *m)
         const Json *trailer = json_get(item, "trailer");
         const Json *timages = json_get(trailer, "images");
         const char *banner = json_string(json_get(timages, "maximum_image_url"));
-        if (name && *name) {
+        if (same_name(title,name) || same_name(title,json_string(json_get(item,"title"))) ||
+            same_name(title,json_string(json_get(item,"title_japanese")))) {
             m->found = 1;
             m->year = yr;
             clean_text(syn, m->overview, sizeof(m->overview));
@@ -396,28 +413,40 @@ static int jikan_lookup(const char *title, int *reachable, Match *m)
 
 static void process_item(int index, int kind, const char *title, int year, const char *key)
 {
-    Match m, first;
-    int reachable = 0, got = 0;
-
-    memset(&m, 0, sizeof(m));
-    if (year > 1880) {
-        memset(&first, 0, sizeof(first));
-        if (tmdb_lookup(kind, title, year, &reachable, &first)) {
-            m = first;
-            got = 1;
+    Match m={0};
+    int reachable=0;
+    char query[240];
+    snprintf(query,sizeof(query),"%s",title);
+    /* Bound the work on the single metadata thread. Prefer a season-free
+     * title before falling back to progressively shorter word prefixes. */
+    for (int pass=0; pass<4 && *query; pass++) {
+        for (int provider=0; provider<4; provider++) {
+            Match candidate={0};
+            if (provider==0 && (!year || pass)) continue;
+            int ok=provider<2 ? tmdb_lookup(kind,query,provider?0:year,&reachable,&candidate) :
+                provider==2 ? anilist_lookup(query,&reachable,&candidate) :
+                              jikan_lookup(query,&reachable,&candidate);
+            if (!ok) continue;
+            if (!m.found) m=candidate;
+            if (m.year && candidate.year && abs(m.year-candidate.year)>1) continue;
+            if (!m.poster_url[0]) strcpy(m.poster_url,candidate.poster_url);
+            if (!m.backdrop_url[0]) strcpy(m.backdrop_url,candidate.backdrop_url);
+            if (m.poster_url[0] && m.backdrop_url[0]) break;
         }
-    }
-    if (!got && tmdb_lookup(kind, title, 0, &reachable, &m))
-        got = 1;
-    if (!got) {
-        memset(&m, 0, sizeof(m));
-        if (anilist_lookup(title, &reachable, &m)) {
-            got = 1;
-        } else {
-            memset(&m, 0, sizeof(m));
-            if (jikan_lookup(title, &reachable, &m))
-                got = 1;
+        if (m.poster_url[0] && m.backdrop_url[0]) break;
+        char *cut=NULL;
+        for (char *p=query+1; *p; p++) {
+            if (p[-1]==' ' && ((!strncasecmp(p,"season ",7) && isdigit((unsigned char)p[7])) ||
+                (tolower((unsigned char)*p)=='s' && isdigit((unsigned char)p[1])) ||
+                (isdigit((unsigned char)*p) && strstr(p," Season")))) { cut=p-1; break; }
+            if (!strncmp(p,"第",strlen("第")) && strstr(p,"期")) { cut=p; break; }
         }
+        if (!cut) {
+            cut=strrchr(query,' ');
+            if (!cut || cut-query<5) break;
+        }
+        while (cut>query && strchr(" -,:",cut[-1])) cut--;
+        *cut=0;
     }
 
     if (m.found) {

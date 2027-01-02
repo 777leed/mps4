@@ -1,6 +1,7 @@
 ﻿/* Local library: scans /data/video into shows and movies, cleans release
  * names, discovers local artwork and merges cached online metadata. */
 #include <ctype.h>
+#include <unistd.h>
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
@@ -87,6 +88,8 @@ void library_init(void)
     mkdir_if_needed(dir);
     snprintf(dir, sizeof(dir), "%scache/art", plat_data_dir());
     mkdir_if_needed(dir);
+    snprintf(dir,sizeof(dir),"%slabels",plat_data_dir());
+    mkdir_if_needed(dir);
     library_scan();
 }
 
@@ -114,6 +117,82 @@ static void make_meta_key(LibItem *it)
     snprintf(it->meta_key, sizeof(it->meta_key), "%016llx", hash_key(it->kind, it->title));
 }
 
+
+/* Display names live outside the artwork cache. Never move a media file
+ * away from its subtitles, artwork, or path-based playback history. */
+static void label_path(const LibItem *it,int ep,char *out,size_t size)
+{
+    const char *key=ep<0?it->identity:it->eps[ep].path;
+    snprintf(out,size,"%slabels/%d-%016llx.txt",plat_data_dir(),ep<0?it->kind:2,hash_key(it->kind,key));
+}
+
+static void read_label(LibItem *it,int ep)
+{
+    char path[1400], value[240];
+    label_path(it,ep,path,sizeof(path));
+    FILE *f=fopen(path,"r");
+    if (!f) return;
+    if (fgets(value,sizeof(value),f)) {
+        value[strcspn(value,"\r\n")]=0;
+        if (*value) strcpy(ep<0?it->title:it->eps[ep].title,value);
+    }
+    fclose(f);
+}
+
+int library_rename_locked(LibItem *it,int ep,const char *name)
+{
+    if (ep < -1 || ep>=it->n_eps || !*name || strlen(name)>=240 || strpbrk(name,"\r\n")) return 0;
+    char path[1400],tmp[1410];
+    label_path(it,ep,path,sizeof(path));
+    snprintf(tmp,sizeof(tmp),"%s.tmp",path);
+    FILE *f=fopen(tmp,"w");
+    if (!f) return 0;
+    int ok=fprintf(f,"%s\n",name)>0;
+    if (fclose(f) || !ok || rename(tmp,path)) { remove(tmp); return 0; }
+    return 1;
+}
+
+/* Reject links in every component, directories and out-of-library targets.
+ * No recursion. Only exact video paths from the confirmed selection qualify. */
+static int safe_video(const char *file)
+{
+    char path[1200];
+    const char *root=root_dir();
+    size_t n=strlen(root);
+    while(n>1 && root[n-1]=='/') n--;
+    if (n<=1 || strncmp(file,root,n) || file[n]!='/' || !is_video_ext(file) ||
+        strlen(file)>=sizeof(path) || strstr(file,"/../") || strstr(file,"/./")) return 0;
+    strcpy(path,file);
+    struct stat st;
+    for (char *s=path+1;*s;s++) if (*s=='/') {
+        *s=0;
+        if (lstat(path,&st) || !S_ISDIR(st.st_mode)) return 0;
+        *s='/';
+    }
+    return !lstat(path,&st) && S_ISREG(st.st_mode);
+}
+
+int library_delete_locked(LibItem *it,int ep)
+{
+    if (ep < -1 || ep>=it->n_eps) return 0;
+    int movie=it->kind==LIB_MOVIE;
+    int first=ep<0?0:ep, end=movie?1:ep<0?it->n_eps:ep+1;
+    char label[1400];
+    int removed=0;
+    for (int i=first;i<end;i++) {
+        const char *path=movie?it->movie_path:it->eps[i].path;
+        if (!safe_video(path) || unlink(path)) continue;
+        removed++;
+        label_path(it,movie?-1:i,label,sizeof(label));
+        remove(label);
+    }
+    if (!movie && removed==it->n_eps) {
+        label_path(it,-1,label,sizeof(label));
+        remove(label);
+    }
+    return removed;
+}
+
 static int is_tag_token(const char *tok)
 {
     static const char *tags[] = {
@@ -122,7 +201,7 @@ static int is_tag_token(const char *tok)
         "x265", "h264", "h265", "hevc", "avc", "av1", "vp9", "aac", "ac3", "eac3", "dts", "opus",
         "flac", "mp3", "10bit", "8bit", "12bit", "multi", "subs", "sub", "multi-subs", "dual",
         "audio", "proper", "repack", "remux", "internal", "hdr", "hdr10", "dv", "dolby", "vision",
-        "bone", "rarbg", "yts", "yify", "nf", "amzn", "dsnp", "hmax", "atmos", "truehd", "dts-hd",
+        "rarbg", "yts", "yify", "nf", "amzn", "dsnp", "hmax", "atmos", "truehd", "dts-hd",
         "ma", "5.1", "7.1", "2.0", "uncensored", "censored", "batch", "complete", "extended",
         "unrated", "directors", "cut", "readnfo", "nfo", "sample", "trailer", "mkv", "mp4"
     };
@@ -158,6 +237,12 @@ static void clean_title(const char *in, char *out, size_t out_size, int *year_ou
     if (year_out)
         *year_out = 0;
     snprintf(buf, sizeof(buf), "%s", in);
+    for (char *q=buf; *q; q++) {
+        if (!strncmp(q,"【",3) || !strncmp(q,"】",3)) {
+            *q=(unsigned char)q[2]==0x90?'[':']';
+            q[1]=q[2]=' ';
+        }
+    }
     if (is_video_ext(buf)) {
         char *dot = strrchr(buf, '.');
         if (dot)
@@ -210,7 +295,7 @@ static void clean_title(const char *in, char *out, size_t out_size, int *year_ou
         for (size_t k = 0; k < n && digits; k++)
             if (!isdigit((unsigned char)token[k]))
                 digits = 0;
-        if (digits) {
+        if (digits && out_len) {
             int y = atoi(token);
             if (y >= 1900 && y <= 2099) {
                 if (!year)
@@ -218,12 +303,14 @@ static void clean_title(const char *in, char *out, size_t out_size, int *year_ou
                 continue;
             }
         }
+        if (out_len && (strstr(token,"720p") || strstr(token,"1080p") || strstr(token,"2160p") ||
+                        !strcasecmp(token,"WEB-DL") || !strcasecmp(token,"BluRay"))) break;
         if (is_tag_token(token))
             continue;
         /* strip punctuation-only leftovers */
         int useful = 0;
         for (size_t k = 0; k < n; k++)
-            if (isalnum((unsigned char)token[k]))
+            if ((unsigned char)token[k]>=128 || isalnum((unsigned char)token[k]))
                 useful = 1;
         if (!useful)
             continue;
@@ -276,7 +363,7 @@ static int parse_episode_marker(const char *s, int *season, int *episode, size_t
                 }
             }
         }
-        if (isdigit((unsigned char)c) && (i == 0 || !isdigit((unsigned char)s[i - 1])) && i + 3 < len) {
+        if (isdigit((unsigned char)c) && (i == 0 || !isdigit((unsigned char)s[i - 1])) && i + 2 < len) {
             size_t k = i;
             int sn = 0, sd = 0;
             while (k < len && isdigit((unsigned char)s[k]) && sd < 2) {
@@ -299,7 +386,7 @@ static int parse_episode_marker(const char *s, int *season, int *episode, size_t
                 }
             }
         }
-        if ((c == 'E' || c == 'e') && i + 2 < len &&
+        if ((c == 'E' || c == 'e') && i + 1 < len &&
             (i == 0 || !isalpha((unsigned char)s[i - 1])) && isdigit((unsigned char)s[i + 1])) {
             size_t k = i + 1;
             int en = 0, ed = 0;
@@ -335,6 +422,19 @@ static int parse_episode_marker(const char *s, int *season, int *episode, size_t
                 }
             }
         }
+    }
+    /* Common fansub release: Show - 02v2 [1080p], or 02.mkv. */
+    for (size_t i=0;i<len;i++) {
+        if (i && (i<3 || strncmp(s+i-3," - ",3))) continue;
+        if (!isdigit((unsigned char)s[i])) continue;
+        size_t k=i;
+        while (isdigit((unsigned char)s[k])) k++;
+        if (k-i>3) continue;
+        int number=atoi(s+i);
+        if ((s[k]=='v'||s[k]=='V') && isdigit((unsigned char)s[k+1])) k+=2;
+        if (!number || (s[k] && !strchr(" ._-([",s[k]))) continue;
+        *season=0; *episode=number; *start=i; *end=k;
+        return 1;
     }
     return 0;
 }
@@ -397,8 +497,7 @@ static void collect_episodes(LibItem *it, const char *dir, int season_hint, int 
         struct stat st;
         if (de->d_name[0] == '.')
             continue;
-        snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
-        if (stat(full, &st) != 0)
+        if (snprintf(full,sizeof(full),"%s/%s",dir,de->d_name)>=1200 || lstat(full,&st)!=0)
             continue;
         if (S_ISDIR(st.st_mode)) {
             int hint = season_from_dirname(de->d_name);
@@ -424,10 +523,10 @@ static void collect_episodes(LibItem *it, const char *dir, int season_hint, int 
                 season = season_hint > 0 ? season_hint : 1;
         } else {
             season = season_hint > 0 ? season_hint : 1;
-            ep = it->n_eps + 1;
+            ep = 0;
             clean_title(de->d_name, title, sizeof(title), NULL);
             if (strcmp(title, "Untitled") == 0)
-                snprintf(title, sizeof(title), "Episode %d", ep);
+                snprintf(title, sizeof(title), "Untitled");
         }
         episode_add(it, full, title, season, ep);
     }
@@ -530,6 +629,10 @@ static void load_cached_meta(LibItem *it)
         }
     }
     fclose(f);
+    if (!file_exists(it->poster_online)) it->poster_online[0]=0;
+    if (!file_exists(it->backdrop_online)) it->backdrop_online[0]=0;
+    if ((!it->poster_online[0] && !it->poster_local[0]) ||
+        (!it->backdrop_online[0] && !it->backdrop_local[0])) it->meta_cached=0;
 }
 
 static int by_item_title(const void *a, const void *b)
@@ -540,14 +643,37 @@ static int by_item_title(const void *a, const void *b)
     return strcasecmp(x->title, y->title);
 }
 
+/* Compare digit runs by value without overflowing an integer. */
+static int natural_path(const char *a,const char *b)
+{
+    const char *aa=a,*bb=b;
+    while (*a && *b) {
+        if (isdigit((unsigned char)*a) && isdigit((unsigned char)*b)) {
+            while (*a=='0') a++;
+            while (*b=='0') b++;
+            size_t na=strspn(a,"0123456789"),nb=strspn(b,"0123456789");
+            if (na!=nb) return na<nb?-1:1;
+            int diff=strncmp(a,b,na);
+            if (diff) return diff;
+            a+=na; b+=nb;
+        } else {
+            int diff=tolower((unsigned char)*a)-tolower((unsigned char)*b);
+            if (diff) return diff;
+            a++; b++;
+        }
+    }
+    return *a?1:*b?-1:strcmp(aa,bb);
+}
+
 static int by_episode(const void *a, const void *b)
 {
     const LibEpisode *x = a, *y = b;
     if (x->season != y->season)
         return x->season - y->season;
+    if ((x->episode==0) != (y->episode==0)) return !x->episode ? 1 : -1;
     if (x->episode != y->episode)
         return x->episode - y->episode;
-    return strcasecmp(x->title, y->title);
+    return natural_path(x->path,y->path);
 }
 
 static LibItem *add_item(int kind, const char *title, int year)
@@ -580,10 +706,10 @@ static void remove_last_item(void)
     }
 }
 
-static LibItem *find_show_title(const char *title)
+static LibItem *find_show_title(const char *title,const char *root)
 {
     for (int i = 0; i < g_build->count; i++)
-        if (g_build->items[i].kind == LIB_SHOW && strcasecmp(g_build->items[i].title, title) == 0)
+        if (g_build->items[i].kind == LIB_SHOW && !strcmp(g_build->items[i].folder,root) && strcasecmp(g_build->items[i].title, title) == 0)
             return &g_build->items[i];
     return NULL;
 }
@@ -622,8 +748,7 @@ void library_scan(void)
         if (de->d_name[0] == '.' || strcasecmp(de->d_name, "System Volume Information") == 0 ||
             strcasecmp(de->d_name, "$RECYCLE.BIN") == 0)
             continue;
-        snprintf(full, sizeof(full), "%s/%s", root, de->d_name);
-        if (stat(full, &st) != 0)
+        if (snprintf(full,sizeof(full),"%s/%s",root,de->d_name)>=1200 || lstat(full,&st)!=0)
             continue;
         if (S_ISDIR(st.st_mode)) {
             int year = 0;
@@ -633,16 +758,20 @@ void library_scan(void)
             if (!it)
                 continue;
             snprintf(it->folder, sizeof(it->folder), "%s", full);
-            collect_episodes(it, full, 0, 0);
+            int hint=0;
+            for (const char *p=title;*p;p++)
+                if (p==title || p[-1]==' ') {
+                    int sn=season_from_dirname(p);
+                    if (sn>0 && sn<100) hint=sn;
+                }
+            collect_episodes(it, full, hint, 0);
             if (it->n_eps == 0) {
                 remove_last_item();
                 continue;
             }
             find_named_art(full, 0, it->poster_local, sizeof(it->poster_local));
             find_named_art(full, 1, it->backdrop_local, sizeof(it->backdrop_local));
-            if (it->n_eps > 1)
-                qsort(it->eps, (size_t)it->n_eps, sizeof(LibEpisode), by_episode);
-            load_cached_meta(it);
+
         } else if (S_ISREG(st.st_mode) && is_video_ext(de->d_name)) {
             int season = 0, ep = 0;
             size_t ms = 0, me = 0;
@@ -665,7 +794,7 @@ void library_scan(void)
                 }
             }
             if (is_tv) {
-                LibItem *it = find_show_title(show_title);
+                LibItem *it = find_show_title(show_title,root);
                 if (!it) {
                     it = add_item(LIB_SHOW, show_title, 0);
                     if (!it)
@@ -675,10 +804,7 @@ void library_scan(void)
                     find_named_art(root, 1, it->backdrop_local, sizeof(it->backdrop_local));
                 }
                 episode_add(it, full, ep_title, season > 0 ? season : 1, ep > 0 ? ep : it->n_eps + 1);
-                if (it->n_eps > 1)
-                    qsort(it->eps, (size_t)it->n_eps, sizeof(LibEpisode), by_episode);
-                if (!it->meta_key[0])
-                    load_cached_meta(it);
+
             } else {
                 int year = 0;
                 char title[240];
@@ -690,21 +816,31 @@ void library_scan(void)
                 snprintf(it->folder, sizeof(it->folder), "%s", root);
                 find_sidecar_art(full, 0, it->poster_local, sizeof(it->poster_local));
                 find_sidecar_art(full, 1, it->backdrop_local, sizeof(it->backdrop_local));
-                load_cached_meta(it);
+
             }
         }
     }
     closedir(d);
 
-    if (build.count > 1)
-        qsort(build.items, (size_t)build.count, sizeof(LibItem), by_item_title);
-    for (int i = 0; i < build.count; i++) {
-        if (build.items[i].meta_key[0] == '\0')
-            load_cached_meta(&build.items[i]);
-        if (build.items[i].kind == LIB_SHOW && build.items[i].n_eps > 1)
-            qsort(build.items[i].eps, (size_t)build.items[i].n_eps, sizeof(LibEpisode), by_episode);
+    for (int i=0;i<build.count;i++) {
+        LibItem *it=&build.items[i];
+        const char *id=it->kind==LIB_MOVIE?it->movie_path:strcmp(it->folder,root)?it->folder:it->title;
+        snprintf(it->identity,sizeof(it->identity),"%s",id);
+        read_label(it,-1);
+        strcpy(it->sort_title,it->title);
+        if (it->n_eps>1) qsort(it->eps,it->n_eps,sizeof(LibEpisode),by_episode);
+        int last=0;
+        for (int j=0;j<it->n_eps;j++) {
+            LibEpisode *e=&it->eps[j];
+            if (!j || it->eps[j-1].season!=e->season) last=0;
+            if (!e->episode) e->episode=last+1;
+            last=e->episode;
+            if (!strcmp(e->title,"Untitled")) snprintf(e->title,sizeof(e->title),"Episode %d",last);
+            read_label(it,j);
+        }
+        load_cached_meta(it);
     }
-
+    if (build.count>1) qsort(build.items,build.count,sizeof(LibItem),by_item_title);
     library_lock();
     for (int i = 0; i < g_lib.count; i++)
         free(g_lib.items[i].eps);

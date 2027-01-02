@@ -1262,7 +1262,7 @@ static void draw_overlay(uint32_t *fb, int W, int H, double position, double dur
         if (width<tw/2) ui_text(buf,W,hh,(W-width)/2,base,font_m,hint,OV_PAPER);
     } else {
         int count=has_next?7:6;
-        const char *actions[]={"Play",cc_status,audio_status,speeds[(speed-75)/25],"Settings",has_next?"Next":"Exit","Exit"};
+        const char *actions[]={"Play","CC","Audio",speeds[(speed-75)/25],"Settings",has_next?"Next":"Exit","Exit"};
         int cell=tw*3/(4*count), x=(W-count*cell)/2;
         for (int i=0;i<count;i++,x+=cell) {
             int font=ov(25,R);
@@ -2386,6 +2386,7 @@ int player_run_from(const char *path, double max_seconds, double start_seconds, 
             }
             if (done) {
                 ended = 1;
+                if (has_next && !failed && !plat_leave()) want_next=1;
                 break;
             }
             if (st.frames_shown == 0 && now - startup_at > 15000000) {

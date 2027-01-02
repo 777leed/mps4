@@ -16,6 +16,12 @@ I built cinnamon to watch anime on my PS4. It organizes local videos into shows 
 3. Copy your videos to `/data/video`. Give each show its own folder and leave movies at the top level.
 4. Open **Settings → Rescan library**.
 
+## Library
+
+Press **Options** on a title page to rename it, refresh artwork or delete videos. Highlight an episode first to manage that episode. Names are saved locally. The original files keep their names. Deletion removes videos permanently after confirmation and leaves companion files alone.
+
+Episodes play in season and episode order. Use `S02E03` for reliable ordering. Unnumbered files follow numbered episodes in natural filename order. Playback advances at the end of an episode, including across seasons within the same series.
+
 ## Controls
 
 **Library** — L1 / R1 switch tabs · Cross selects · Square plays · Triangle toggles favorites in Browse or Details · Circle goes back  

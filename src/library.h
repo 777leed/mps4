@@ -18,6 +18,7 @@ typedef struct {
 typedef struct {
     int  kind;
     char title[240];
+    char identity[1200];
     char sort_title[240];
     int  year;
     char folder[1200];          /* show folder, or the folder holding a movie */
@@ -42,6 +43,8 @@ typedef struct {
     int      cap;
 } Library;
 
+int library_rename_locked(LibItem *it,int ep,const char *name);
+int library_delete_locked(LibItem *it,int ep);
 void library_init(void);        /* create cache folders and scan /data/video */
 void library_scan(void);        /* rescan /data/video, keeping cached metadata */
 Library *library_get(void);

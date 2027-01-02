@@ -109,7 +109,12 @@ int main(int argc, char **argv)
             LibItem *show = &lib->items[i];
             for (int j=0; j+1<show->n_eps; j++) {
                 if (!strcmp(show->eps[j].path,path)) {
-                    snprintf(next,sizeof(next),"%s",show->eps[j+1].path);
+                    for (int k=j+1;k<show->n_eps;k++) {
+                        if (show->eps[k].season==show->eps[j].season &&
+                            show->eps[k].episode==show->eps[j].episode) continue;
+                        snprintf(next,sizeof(next),"%s",show->eps[k].path);
+                        break;
+                    }
                     break;
                 }
             }

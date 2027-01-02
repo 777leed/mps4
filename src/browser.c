@@ -46,7 +46,7 @@ typedef enum {
 
 
 enum { HERO_TYPE = 0, CONT_TYPE = 1, SHOWS_TYPE = 2, MOVIES_TYPE = 3 };
-enum { KB_SEARCH = 0, KB_TMDB = 1 };
+enum { KB_SEARCH = 0, KB_TMDB = 1, KB_NAME = 2 };
 enum { SHOW_BTN = 0, SHOW_SEASONS = 1, SHOW_EPS = 2 };
 
 typedef struct {
@@ -89,7 +89,7 @@ typedef struct {
     int      search_saved_focus;
 
     int      detail_index;
-    char     detail_key[PATH_LEN];
+    char     detail_key[PATH_LEN+8];
     int      show_focus, show_btn, show_season, show_ep_sel;
     int      show_seasons[MAX_SEASONS];
     int      show_nseasons;
@@ -338,7 +338,7 @@ static const char *item_key(const LibItem *it)
 
 static void item_identity(const LibItem *it, char *out, size_t size)
 {
-    const char *src = it->kind == LIB_MOVIE ? it->movie_path : it->folder;
+    const char *src = it->identity;
     if (!src || !*src)
         src = it->title;
     snprintf(out, size, "%d:%s", it->kind, src ? src : "");
@@ -552,6 +552,7 @@ static void draw_footer_hints(uint32_t *fb, int W, int H, int kind)
         HINT(CROSS,"Rescan"); HINT(SQUARE,"Files");
     } else {
         HINT(CROSS,"Select");
+        if (kind==0) HINT(OPTIONS,"Manage");
         if (kind==0 || kind==3) HINT(SQUARE,"Play");
         if (kind==4) HINT(SQUARE,"Edit");
         if (kind==0 || B.screen==SCR_BROWSE || B.screen==SCR_FAVORITES) HINT(TRIANGLE,"Favorite");
@@ -1108,23 +1109,6 @@ static void home_draw(uint32_t *fb, int W, int H)
                     }
                     nth++;
                 }
-            }
-            /* Stable selected title line below the row. */
-            int nth = 0, selected_idx = -1;
-            for (int k = 0; k < total; k++) {
-                if (lib->items[k].kind != kind)
-                    continue;
-                if (nth == sel) {
-                    selected_idx = k;
-                    break;
-                }
-                nth++;
-            }
-            if (selected_idx >= 0 && focused_row) {
-                float sel_lift = focused_row ? cur_lift : 0.0f;
-                uint32_t col = focused_row ? UK_PAPER : UK_SECONDARY;
-                uk_text_fit(fb, W, H, 64, art_y + 222.0f + sel_lift, UK_T_ACTION,
-                            lib->items[selected_idx].title, 900.0f, col);
             }
         }
         uk_clip_reset();
@@ -1779,7 +1763,7 @@ static int detail_resolve_locked(int want_kind)
         return -1;
     if (B.detail_index >= 0 && B.detail_index < lib->count &&
         lib->items[B.detail_index].kind == want_kind) {
-        char id[PATH_LEN];
+        char id[PATH_LEN+8];
         item_identity(&lib->items[B.detail_index], id, sizeof(id));
         if (!B.detail_key[0] || strcmp(id, B.detail_key) == 0)
             return B.detail_index;
@@ -1788,7 +1772,7 @@ static int detail_resolve_locked(int want_kind)
         for (int i = 0; i < lib->count; i++) {
             if (lib->items[i].kind != want_kind)
                 continue;
-            char id[PATH_LEN];
+            char id[PATH_LEN+8];
             item_identity(&lib->items[i], id, sizeof(id));
             if (strcmp(id, B.detail_key) == 0) {
                 B.detail_index = i;
@@ -2819,10 +2803,152 @@ static void commit_search_query(const char *value)
     B.search_focus = 1;
 }
 
+static void leave_detail(void);
+
+static struct {
+    int mode, row, ep, count, index, episode;
+    char title[240], episode_name[240], key[PATH_LEN+8];
+} manage;
+
+static LibItem *managed_locked(void)
+{
+    Library *lib=library_get();
+    if (manage.index<0 || manage.index>=lib->count) return NULL;
+    LibItem *it=&lib->items[manage.index];
+    char key[PATH_LEN+8];
+    item_identity(it,key,sizeof(key));
+    return strcmp(key,manage.key)==0?it:NULL;
+}
+
+static void manage_open(void)
+{
+    memset(&manage,0,sizeof(manage));
+    manage.index=B.detail_index;
+    snprintf(manage.key,sizeof(manage.key),"%s",B.detail_key);
+    library_lock();
+    LibItem *it=managed_locked();
+    if (it) {
+        manage.ep=-1;
+        manage.count=it->kind==LIB_MOVIE?1:it->n_eps;
+        strcpy(manage.title,it->title);
+        if (it->kind==LIB_SHOW && B.show_focus==SHOW_EPS) {
+            int start=0,n=0;
+            show_season_range(it,B.show_season,&start,&n);
+            if (B.show_ep_sel>=0 && B.show_ep_sel<n) {
+                manage.ep=start+B.show_ep_sel;
+                strcpy(manage.episode_name,it->eps[manage.ep].title);
+            }
+        }
+        manage.mode=1;
+    }
+    library_unlock();
+}
+
+static void refresh_managed(void)
+{
+    library_lock();
+    LibItem *it=managed_locked();
+    if (it) it->meta_cached=it->meta_tried=0;
+    library_unlock();
+    art_cache_clear();
+    online_kick();
+}
+
+static void commit_label(char *name)
+{
+    while (isspace((unsigned char)*name)) name++;
+    size_t n=strlen(name);
+    while (n && isspace((unsigned char)name[n-1])) name[--n]=0;
+    library_lock();
+    LibItem *it=managed_locked();
+    int ok=it && library_rename_locked(it,manage.episode?manage.ep:-1,name);
+    if (ok) {
+        strcpy(manage.episode?it->eps[manage.ep].title:it->title,name);
+        if (!manage.episode) {
+            /* Rebuild the lookup key before accepting background results. */
+            it->meta_key[0]=0;
+        }
+    }
+    library_unlock();
+    if (!ok) { toast("Cannot save name. Use 1 to 239 bytes."); return; }
+    library_scan();
+    B.has_feature=0;
+    library_lock();
+    manage.index=detail_resolve_locked(B.screen==SCR_SHOW?LIB_SHOW:LIB_MOVIE);
+    library_unlock();
+    refresh_managed();
+    toast("Name saved");
+}
+
+static void manage_input(unsigned key)
+{
+    if (key&PAD_CIRCLE) { manage.mode=0; return; }
+    if (manage.mode==2) {
+        if (key&PAD_LEFT) manage.row=0;
+        else if (key&PAD_RIGHT) manage.row=1;
+        else if (key&PAD_CROSS) {
+            manage.mode=0;
+            if (!manage.row) return;
+            library_lock();
+            LibItem *it=managed_locked();
+            int removed=it?library_delete_locked(it,manage.episode?manage.ep:-1):0;
+            library_unlock();
+            if (!removed) { toast("No files deleted. Check drive permissions."); return; }
+            leave_detail();
+            B.has_feature=0;
+            library_scan();
+            art_cache_clear();
+            online_kick();
+            toast(removed==(manage.episode?1:manage.count)?"Deleted from drive":"Some videos could not be deleted");
+        }
+        return;
+    }
+    int last=manage.ep>=0?4:2;
+    if (key&PAD_UP) manage.row=clampi(manage.row-1,0,last);
+    else if (key&PAD_DOWN) manage.row=clampi(manage.row+1,0,last);
+    else if (key&PAD_CROSS) {
+        manage.mode=0;
+        int action=manage.ep>=0?manage.row:(int[]){0,2,4}[manage.row];
+        manage.episode=action==1 || action==3;
+        if (action<2) open_keyboard(KB_NAME);
+        else if (action==2) { refresh_managed(); toast(settings_get()->online?"Artwork refresh requested":"Online artwork is off"); }
+        else { manage.mode=2; manage.row=0; }
+    }
+}
+
+static void manage_draw(uint32_t *fb,int W,int H)
+{
+    int film=B.screen==SCR_MOVIE;
+    uk_rect(fb,W,H,0,0,1280,720,UK_INK,180);
+    uk_rrect(fb,W,H,340,160,600,400,18,UK_RAISED,255);
+    if (manage.mode==2) {
+        char line[120];
+        int n=manage.episode?1:manage.count;
+        snprintf(line,sizeof(line),"Permanently delete %d video%s from the drive?",n,n==1?"":"s");
+        uk_text(fb,W,H,378,229,24,line,UK_PAPER);
+        uk_text_fit(fb,W,H,378,292,21,manage.episode?manage.episode_name:manage.title,510,UK_APRICOT);
+        uk_text(fb,W,H,378,350,18,"Subtitles and artwork will stay on disk.",UK_SECONDARY);
+        uk_text(fb,W,H,378,382,18,"This cannot be undone.",UK_ERROR);
+        draw_action_button(fb,W,H,378,450,245,52,"Cancel",!manage.row);
+        draw_action_button(fb,W,H,651,450,245,52,"Delete",manage.row);
+        return;
+    }
+    const char *rows[]={film?"Rename movie":"Rename series","Rename episode","Refresh artwork",
+                        "Delete episode",film?"Delete movie":"Delete series"};
+    uk_text_fit(fb,W,H,378,212,23,manage.title,520,UK_PAPER);
+    if (manage.ep>=0) uk_text_fit(fb,W,H,378,243,17,manage.episode_name,520,UK_SECONDARY);
+    for (int i=0;i<(manage.ep>=0?5:3);i++) {
+        int k=manage.ep>=0?i:i*2, y=263+i*55;
+        if (i==manage.row) uk_rrect(fb,W,H,366,y,548,48,10,UK_PAPER,255);
+        uk_text(fb,W,H,384,y+31,18,rows[k],i==manage.row?UK_INK:k>=3?UK_ERROR:UK_PAPER);
+    }
+}
+
 static void kb_apply_and_close(int accept)
 {
     if (accept) {
-        if (KB.target == KB_SEARCH)
+        if (KB.target==KB_NAME) commit_label(KB.buf);
+        else if (KB.target == KB_SEARCH)
             commit_search_query(KB.buf);
         else if (KB.target == KB_TMDB)
             commit_tmdb_key(KB.buf);
@@ -2907,7 +3033,10 @@ static void open_keyboard(int target)
 {
     const char *title = target == KB_SEARCH ? "Search your library" : "TMDB API key";
     char old[256];
-    if (target == KB_SEARCH) {
+    if (target==KB_NAME) {
+        title=manage.episode?"Rename episode":"Rename title";
+        strcpy(old,manage.episode?manage.episode_name:manage.title);
+    } else if (target == KB_SEARCH) {
         snprintf(old, sizeof(old), "%s", B.search);
         snprintf(B.search_saved, sizeof(B.search_saved), "%s", B.search);
         B.search_saved_focus = B.search_focus;
@@ -2919,7 +3048,8 @@ static void open_keyboard(int target)
     snprintf(edit, sizeof(edit), "%s", old);
     int rc = plat_keyboard(title, edit, sizeof(edit), target == KB_TMDB ? 1 : 0, redraw_once);
     if (rc == 1) {
-        if (target == KB_SEARCH)
+        if (target==KB_NAME) commit_label(edit);
+        else if (target == KB_SEARCH)
             commit_search_query(edit);
         else
             commit_tmdb_key(edit);
@@ -2966,7 +3096,8 @@ static void render_frame(double dt)
     else
         draw_topbar(fb, W, H, -1);
 
-    if (KB.open) {
+    if (manage.mode) manage_draw(fb,W,H);
+    else if (KB.open) {
         kb_draw(fb, W, H);
         draw_footer_hints(fb, W, H, 1);
     } else {
@@ -3071,7 +3202,11 @@ int browser_pick(char *out, size_t out_size, double *start_out)
             continue;
         }
 
-        if (pressed & PAD_HOME) {
+        if (manage.mode) {
+            manage_input(pressed);
+        } else if ((pressed&PAD_OPTIONS) && (B.screen==SCR_SHOW || B.screen==SCR_MOVIE)) {
+            manage_open();
+        } else if (pressed & PAD_HOME) {
             if (B.screen != SCR_FILES)
                 B.screen = SCR_HOME;
         } else if (pressed & (PAD_L1 | PAD_R1)) {
